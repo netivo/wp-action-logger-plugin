@@ -39,6 +39,12 @@ final class Config {
 	public const DEFAULT_TIMEOUT = 3;
 
 	/**
+	 * Logged-in users with this capability are not measured by the Web Vitals
+	 * collector (administrators skew real-user data; customers are kept).
+	 */
+	public const DEFAULT_VITALS_EXCLUDE_CAPABILITY = 'manage_options';
+
+	/**
 	 * Site token format issued by the dashboard.
 	 */
 	private const KEY_PATTERN = '/^nt_live_[0-9a-f]{32}$/';
@@ -76,6 +82,9 @@ final class Config {
 		'delivery',
 		'timeout',
 		'trusted_proxies',
+		'vitals_enabled',
+		'vitals_sample_rate',
+		'vitals_exclude_capability',
 	];
 
 	/**
@@ -92,6 +101,9 @@ final class Config {
 		'update_slug'     => 'NETIVO_ACTION_LOGGER_MU_UPDATE_SLUG',
 		'update_repo'     => 'NETIVO_ACTION_LOGGER_MU_UPDATE_REPO',
 		'update_token'    => 'NETIVO_ACTION_LOGGER_MU_UPDATE_TOKEN',
+		'vitals_enabled'            => 'NETIVO_ACTION_LOGGER_MU_VITALS_ENABLED',
+		'vitals_sample_rate'        => 'NETIVO_ACTION_LOGGER_MU_VITALS_SAMPLE_RATE',
+		'vitals_exclude_capability' => 'NETIVO_ACTION_LOGGER_MU_VITALS_EXCLUDE_CAPABILITY',
 	];
 
 	/**
@@ -107,6 +119,9 @@ final class Config {
 	 * @param string   $update_token    Optional GitHub token legacy fallback.
 	 * @param string   $update_url      Base URL of the update repository.
 	 * @param string   $update_slug     Plugin identifier slug in the update repository.
+	 * @param bool       $vitals_enabled            Whether the Web Vitals collector may load on front-end pages.
+	 * @param float|null $vitals_sample_rate        Local sample rate (0-1); null defers to the dashboard value.
+	 * @param string     $vitals_exclude_capability Capability whose logged-in holders are not measured ('' = measure everyone).
 	 */
 	public function __construct(
 		private readonly string $api_url,
@@ -118,7 +133,10 @@ final class Config {
 		private readonly string $update_repo = self::DEFAULT_UPDATE_REPO,
 		private readonly string $update_token = '',
 		private readonly string $update_url = self::DEFAULT_UPDATE_URL,
-		private readonly string $update_slug = self::DEFAULT_UPDATE_SLUG
+		private readonly string $update_slug = self::DEFAULT_UPDATE_SLUG,
+		private readonly bool $vitals_enabled = true,
+		private readonly ?float $vitals_sample_rate = null,
+		private readonly string $vitals_exclude_capability = self::DEFAULT_VITALS_EXCLUDE_CAPABILITY
 	) {
 	}
 
@@ -177,8 +195,42 @@ final class Config {
 			is_string( $values['update_repo'] ) ? trim( $values['update_repo'] ) : self::DEFAULT_UPDATE_REPO,
 			is_string( $values['update_token'] ) ? trim( $values['update_token'] ) : '',
 			is_string( $values['update_url'] ?? null ) ? trim( $values['update_url'] ) : self::DEFAULT_UPDATE_URL,
-			is_string( $values['update_slug'] ?? null ) ? trim( $values['update_slug'] ) : self::DEFAULT_UPDATE_SLUG
+			is_string( $values['update_slug'] ?? null ) ? trim( $values['update_slug'] ) : self::DEFAULT_UPDATE_SLUG,
+			self::to_bool( $values['vitals_enabled'] ?? true ),
+			self::to_rate( $values['vitals_sample_rate'] ?? null ),
+			self::to_capability( $values['vitals_exclude_capability'] ?? self::DEFAULT_VITALS_EXCLUDE_CAPABILITY )
 		);
+	}
+
+	/**
+	 * Normalizes a sample rate to 0-1; null when unset or not numeric.
+	 *
+	 * @param mixed $value Raw value (float, int or numeric string).
+	 *
+	 * @return float|null
+	 */
+	private static function to_rate( mixed $value ): ?float {
+		if ( ! is_numeric( $value ) ) {
+			return null;
+		}
+
+		return max( 0.0, min( 1.0, (float) $value ) );
+	}
+
+	/**
+	 * Normalizes the excluded capability; `none` (or an empty value) measures everyone.
+	 *
+	 * @param mixed $value Raw value.
+	 *
+	 * @return string
+	 */
+	private static function to_capability( mixed $value ): string {
+		if ( ! is_string( $value ) ) {
+			return self::DEFAULT_VITALS_EXCLUDE_CAPABILITY;
+		}
+		$value = trim( $value );
+
+		return 'none' === strtolower( $value ) ? '' : $value;
 	}
 
 	/**
@@ -198,6 +250,9 @@ final class Config {
 			'update_token'    => '',
 			'update_url'      => self::DEFAULT_UPDATE_URL,
 			'update_slug'     => self::DEFAULT_UPDATE_SLUG,
+			'vitals_enabled'            => true,
+			'vitals_sample_rate'        => null,
+			'vitals_exclude_capability' => self::DEFAULT_VITALS_EXCLUDE_CAPABILITY,
 		];
 	}
 
@@ -365,6 +420,51 @@ final class Config {
 	 */
 	public function errors_endpoint(): string {
 		return $this->endpoint() . '/errors';
+	}
+
+	/**
+	 * Full URL of the public Web Vitals beacon endpoint browsers post to.
+	 *
+	 * @return string
+	 */
+	public function vitals_endpoint(): string {
+		return $this->endpoint() . '/vitals';
+	}
+
+	/**
+	 * Full URL of the endpoint returning the site's Web Vitals settings and public key.
+	 *
+	 * @return string
+	 */
+	public function vitals_config_endpoint(): string {
+		return $this->endpoint() . '/vitals-config';
+	}
+
+	/**
+	 * Whether the Web Vitals collector may load (the dashboard can still disable it).
+	 *
+	 * @return bool
+	 */
+	public function vitals_enabled(): bool {
+		return $this->vitals_enabled;
+	}
+
+	/**
+	 * Local sample-rate override (0-1), or null to use the dashboard value.
+	 *
+	 * @return float|null
+	 */
+	public function vitals_sample_rate(): ?float {
+		return $this->vitals_sample_rate;
+	}
+
+	/**
+	 * Capability whose logged-in holders are not measured; '' measures everyone.
+	 *
+	 * @return string
+	 */
+	public function vitals_exclude_capability(): string {
+		return $this->vitals_exclude_capability;
 	}
 
 	/**

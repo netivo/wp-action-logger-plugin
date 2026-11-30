@@ -23,6 +23,7 @@
  * @var bool                      $update_available
  * @var string|null               $latest_version
  * @var int                       $update_checked_at
+ * @var array{local_enabled: bool, enabled: bool, key_prefix: string, sample_rate: float, local_sample_rate: float|null, exclude_capability: string, fetched_at: int, last_error: string, next_refresh: int|false}|null $vitals
  * @var string                    $update_release_url
  */
 
@@ -133,6 +134,43 @@ $nt_al_mu_format = static function ( ?int $timestamp ): string {
 		<tr>
 			<th scope="row"><?php esc_html_e( 'Dropped events', 'netivo' ); ?></th>
 			<td><?php echo esc_html( number_format_i18n( (int) $dropped_total ) ); ?></td>
+		</tr>
+	<?php endif; ?>
+	<?php if ( is_array( $vitals ) ) : ?>
+		<tr>
+			<th scope="row"><?php esc_html_e( 'Web Vitals', 'netivo' ); ?></th>
+			<td>
+				<?php if ( ! $vitals['local_enabled'] ) : ?>
+					<strong><?php esc_html_e( 'disabled in wp-config.php', 'netivo' ); ?></strong>
+				<?php elseif ( $vitals['enabled'] ) : ?>
+					<strong><?php esc_html_e( 'measuring', 'netivo' ); ?></strong>
+					<?php /* translators: %s: sample rate in percent. */ ?>
+					<span class="description"><?php echo esc_html( sprintf( __( 'sample rate %s%%', 'netivo' ), (string) round( ( $vitals['local_sample_rate'] ?? $vitals['sample_rate'] ) * 100, 2 ) ) ); ?></span>
+				<?php else : ?>
+					<strong><?php esc_html_e( 'not active', 'netivo' ); ?></strong>
+					<span class="description"><?php esc_html_e( 'waiting for settings from the dashboard, or disabled there', 'netivo' ); ?></span>
+				<?php endif; ?>
+				<p class="description">
+					<?php /* translators: %s: public key prefix. */ ?>
+					<?php echo esc_html( sprintf( __( 'Public key: %s', 'netivo' ), '' === $vitals['key_prefix'] ? '—' : $vitals['key_prefix'] ) ); ?>
+					&middot;
+					<?php
+					echo esc_html(
+						'' === $vitals['exclude_capability']
+							? __( 'all visitors are measured', 'netivo' )
+							/* translators: %s: capability name. */
+							: sprintf( __( 'logged-in users with "%s" are not measured', 'netivo' ), $vitals['exclude_capability'] )
+					);
+					?>
+				</p>
+				<p class="description">
+					<?php /* translators: %s: date and time. */ ?>
+					<?php echo esc_html( sprintf( __( 'Settings fetched: %s', 'netivo' ), $nt_al_mu_format( $vitals['fetched_at'] ) ) ); ?>
+					<?php if ( '' !== $vitals['last_error'] ) : ?>
+						&middot; <code><?php echo esc_html( $vitals['last_error'] ); ?></code>
+					<?php endif; ?>
+				</p>
+			</td>
 		</tr>
 	<?php endif; ?>
 	<tr>

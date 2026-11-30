@@ -9,6 +9,7 @@ namespace Netivo\ActionLoggerMU;
 
 use Netivo\ActionLoggerMU\Admin\Admin;
 use Netivo\ActionLoggerMU\Cli\ErrorLogCommand;
+use Netivo\ActionLoggerMU\Cli\VitalsCommand;
 use Netivo\ActionLoggerMU\ErrorLog\ErrorCollector;
 use Netivo\ActionLoggerMU\ErrorLog\FileScanner;
 use Netivo\ActionLoggerMU\ErrorLog\FileTailer;
@@ -31,6 +32,8 @@ use Netivo\ActionLoggerMU\Transport\QueueWorker;
 use Netivo\ActionLoggerMU\Transport\Status;
 use Netivo\ActionLoggerMU\Update\ReleaseClient;
 use Netivo\ActionLoggerMU\Update\Updater;
+use Netivo\ActionLoggerMU\Vitals\Collector as VitalsCollector;
+use Netivo\ActionLoggerMU\Vitals\RemoteConfig as VitalsRemoteConfig;
 use Throwable;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -135,6 +138,13 @@ class Plugin {
 	private ?ErrorCollector $error_collector = null;
 
 	/**
+	 * Cached Web Vitals settings from the dashboard, refreshed by WP-Cron.
+	 *
+	 * @var VitalsRemoteConfig|null
+	 */
+	private ?VitalsRemoteConfig $vitals_remote = null;
+
+	/**
 	 * Plugin constructor.
 	 */
 	public function __construct() {
@@ -181,6 +191,8 @@ class Plugin {
 			$this->error_queue->install();
 			$this->error_worker->register();
 			$this->error_collector->register();
+			$this->vitals_remote = new VitalsRemoteConfig( $this->client );
+			$this->vitals_remote->register();
 
 			$this->boot_cli();
 
@@ -188,6 +200,7 @@ class Plugin {
 				$this->worker->unschedule();
 				$this->error_worker->unschedule();
 				$this->error_collector->unschedule();
+				$this->boot_vitals( $config );
 				$this->boot_admin();
 
 				return;
@@ -206,6 +219,7 @@ class Plugin {
 
 			( new RuntimeInterceptor( $this->error_dispatcher ) )->register();
 
+			$this->boot_vitals( $config );
 			$this->boot_admin();
 		} catch ( Throwable $e ) {
 			// The host site must never break because of audit logging.
@@ -249,6 +263,49 @@ class Plugin {
 		}
 
 		( new ErrorLogCommand( $this->error_collector ) )->register();
+		if ( null !== $this->vitals_remote ) {
+			( new VitalsCommand( $this->vitals_remote ) )->register();
+		}
+	}
+
+	/**
+	 * Schedules the settings refresh and loads the front-end collector, or
+	 * unschedules it when the plugin or the collector is switched off. Runs
+	 * after the audit listeners and in its own guard, so a failure here never
+	 * stops audit logging.
+	 *
+	 * @param Config $config Module configuration.
+	 *
+	 * @return void
+	 */
+	protected function boot_vitals( Config $config ): void {
+		if ( null === $this->vitals_remote ) {
+			return;
+		}
+
+		try {
+			if ( ! $config->is_active() || ! $config->vitals_enabled() ) {
+				$this->vitals_remote->unschedule();
+
+				return;
+			}
+
+			$this->vitals_remote->schedule();
+			( new VitalsCollector( $config, $this->vitals_remote, $this->vitals_script_url() ) )->register();
+		} catch ( Throwable $e ) {
+			unset( $e );
+		}
+	}
+
+	/**
+	 * Public URL of the bundled Web Vitals collector script.
+	 *
+	 * @return string
+	 */
+	protected function vitals_script_url(): string {
+		$dir = defined( 'NETIVO_ACTION_LOGGER_MU_DIR' ) ? (string) NETIVO_ACTION_LOGGER_MU_DIR : dirname( __DIR__ );
+
+		return plugins_url( 'assets/js/' . VitalsCollector::HANDLE . '.min.js', $dir . '/netivo-action-logger-mu.php' );
 	}
 
 	/**
@@ -263,7 +320,7 @@ class Plugin {
 
 		$updater = new Updater( $this->config, $this->client, new ReleaseClient( $this->config ) );
 
-		new Admin( $this->config, $this->queue, $this->status, $this->client, $this->worker, $updater );
+		new Admin( $this->config, $this->queue, $this->status, $this->client, $this->worker, $updater, $this->vitals_remote );
 	}
 
 	/**

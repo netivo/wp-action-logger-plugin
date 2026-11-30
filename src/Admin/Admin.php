@@ -15,6 +15,7 @@ use Netivo\ActionLoggerMU\Transport\Queue;
 use Netivo\ActionLoggerMU\Transport\QueueWorker;
 use Netivo\ActionLoggerMU\Transport\Status as DeliveryStatus;
 use Netivo\ActionLoggerMU\Update\Updater;
+use Netivo\ActionLoggerMU\Vitals\RemoteConfig as VitalsRemoteConfig;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	header( 'HTTP/1.0 403 Forbidden' );
@@ -41,8 +42,9 @@ class Admin {
 	 * @param Client         $client  Ingestion API client.
 	 * @param QueueWorker    $worker  Queue worker.
 	 * @param Updater        $updater Self-updater.
+	 * @param VitalsRemoteConfig|null $vitals Cached Web Vitals settings, when available.
 	 */
-	public function __construct( Config $config, Queue $queue, DeliveryStatus $status, Client $client, QueueWorker $worker, Updater $updater ) {
+	public function __construct( Config $config, Queue $queue, DeliveryStatus $status, Client $client, QueueWorker $worker, Updater $updater, ?VitalsRemoteConfig $vitals = null ) {
 		add_filter( 'show_advanced_plugins', [ self::class, 'hide_from_plugins_list' ], 10, 2 );
 
 		if ( ! Guard::current_user_is_privileged() ) {
@@ -58,7 +60,7 @@ class Admin {
 			}
 		);
 
-		new Status( $config, $queue, $status, $client, $worker, $updater );
+		new Status( $config, $queue, $status, $client, $worker, $updater, $vitals );
 	}
 
 	/**

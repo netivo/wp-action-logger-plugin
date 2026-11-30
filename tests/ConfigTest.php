@@ -117,4 +117,45 @@ final class ConfigTest extends TestCase {
 			Config::from_array( [ 'update_repo' => 'example/fork', 'update_token' => 'ghp_x' ] )->update_repo()
 		);
 	}
+
+	public function test_vitals_defaults_measure_everyone_but_administrators(): void {
+		$config = Config::from_array( [] );
+
+		self::assertTrue( $config->vitals_enabled() );
+		self::assertNull( $config->vitals_sample_rate() );
+		self::assertSame( 'manage_options', $config->vitals_exclude_capability() );
+		self::assertSame( 'https://logger.example/api/v1/ingest/vitals', Config::from_array( [ 'api_url' => 'https://logger.example' ] )->vitals_endpoint() );
+		self::assertSame( 'https://logger.example/api/v1/ingest/vitals-config', Config::from_array( [ 'api_url' => 'https://logger.example/api/v1' ] )->vitals_config_endpoint() );
+	}
+
+	public function test_vitals_values_are_normalized(): void {
+		$config = Config::from_array(
+			[
+				'vitals_enabled'            => 'false',
+				'vitals_sample_rate'        => '2.5',
+				'vitals_exclude_capability' => 'None',
+			]
+		);
+
+		self::assertFalse( $config->vitals_enabled() );
+		self::assertSame( 1.0, $config->vitals_sample_rate() );
+		self::assertSame( '', $config->vitals_exclude_capability() );
+		self::assertSame( 0.25, Config::from_array( [ 'vitals_sample_rate' => 0.25 ] )->vitals_sample_rate() );
+		self::assertNull( Config::from_array( [ 'vitals_sample_rate' => 'abc' ] )->vitals_sample_rate() );
+		self::assertSame( 'edit_posts', Config::from_array( [ 'vitals_exclude_capability' => ' edit_posts ' ] )->vitals_exclude_capability() );
+	}
+
+	public function test_vitals_keys_are_filterable(): void {
+		Filters\expectApplied( 'netivo_action_logger_mu_config' )
+			->once()
+			->andReturnUsing(
+				static function ( array $config ): array {
+					$config['vitals_sample_rate'] = 0.5;
+
+					return $config;
+				}
+			);
+
+		self::assertSame( 0.5, Config::load()->vitals_sample_rate() );
+	}
 }

@@ -71,6 +71,10 @@ require_once __DIR__ . '/src/ErrorLog/RuntimeInterceptor.php';
 
 require_once __DIR__ . '/src/Cli/ErrorLogCommand.php';
 
+require_once __DIR__ . '/src/Vitals/RemoteConfig.php';
+require_once __DIR__ . '/src/Vitals/Collector.php';
+require_once __DIR__ . '/src/Cli/VitalsCommand.php';
+
 require_once __DIR__ . '/src/Update/ReleaseClient.php';
 require_once __DIR__ . '/src/Update/Updater.php';
 
