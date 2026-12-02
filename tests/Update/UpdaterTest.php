@@ -11,6 +11,7 @@ use Netivo\ActionLoggerMU\Plugin;
 use Netivo\ActionLoggerMU\Tests\TestCase;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\DeliveryResult;
+use Netivo\ActionLoggerMU\Transport\Queue;
 use Netivo\ActionLoggerMU\Update\ReleaseClient;
 use Netivo\ActionLoggerMU\Update\Updater;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -24,6 +25,15 @@ final class UpdaterTest extends TestCase {
 	 */
 	private array $temp_dirs = [];
 
+	protected function setUp(): void {
+		parent::setUp();
+		Functions\when( 'current_user_can' )->justReturn( true );
+		Functions\when( 'is_multisite' )->justReturn( false );
+		Functions\when( 'wp_is_file_mod_allowed' )->justReturn( true );
+		Functions\when( 'wp_parse_url' )->alias( static fn ( string $url, int $component = -1 ) => parse_url( $url, $component ) );
+		unset( $GLOBALS['wp_version'] );
+	}
+
 	protected function tearDown(): void {
 		foreach ( $this->temp_dirs as $dir ) {
 			$this->delete_tree( $dir );
@@ -36,8 +46,9 @@ final class UpdaterTest extends TestCase {
 		$config   = Config::from_array( [] );
 		$client   = Mockery::mock( Client::class );
 		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
 		$releases->shouldReceive( 'latest_release' )->once()->andReturn(
-			[ 'version' => '9.9.9', 'tag' => 'v9.9.9', 'zip_url' => 'https://example.com/a.zip', 'html_url' => '' ]
+			[ 'version' => '9.9.9', 'tag' => 'v9.9.9', 'zip_url' => 'https://github.com/netivo/a.zip', 'html_url' => '' ]
 		);
 
 		Functions\when( 'get_transient' )->justReturn( false );
@@ -60,6 +71,7 @@ final class UpdaterTest extends TestCase {
 	 */
 	public function test_cached_check_is_re_evaluated_against_the_running_version(): void {
 		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
 		$releases->shouldReceive( 'latest_release' )->never();
 
 		Functions\when( 'get_transient' )->justReturn(
@@ -68,7 +80,7 @@ final class UpdaterTest extends TestCase {
 				'current_version'  => '0.0.1',
 				'latest_version'   => Plugin::VERSION,
 				'update_available' => true,
-				'release'          => [ 'version' => Plugin::VERSION, 'tag' => 'v' . Plugin::VERSION, 'zip_url' => 'https://example.com/a.zip', 'html_url' => '' ],
+				'release'          => [ 'version' => Plugin::VERSION, 'tag' => 'v' . Plugin::VERSION, 'zip_url' => 'https://github.com/netivo/a.zip', 'html_url' => '' ],
 			]
 		);
 
@@ -83,8 +95,9 @@ final class UpdaterTest extends TestCase {
 		$config   = Config::from_array( [] );
 		$client   = Mockery::mock( Client::class );
 		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
 		$releases->shouldReceive( 'latest_release' )->once()->andReturn(
-			[ 'version' => Plugin::VERSION, 'tag' => 'v' . Plugin::VERSION, 'zip_url' => 'https://example.com/a.zip', 'html_url' => '' ]
+			[ 'version' => Plugin::VERSION, 'tag' => 'v' . Plugin::VERSION, 'zip_url' => 'https://github.com/netivo/a.zip', 'html_url' => '' ]
 		);
 
 		Functions\when( 'get_transient' )->justReturn( false );
@@ -98,8 +111,9 @@ final class UpdaterTest extends TestCase {
 	public function test_apply_reports_failure_when_no_update_is_available(): void {
 		$config   = Config::from_array( [] );
 		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
 		$releases->shouldReceive( 'latest_release' )->once()->andReturn(
-			[ 'version' => Plugin::VERSION, 'tag' => 'v' . Plugin::VERSION, 'zip_url' => 'https://example.com/a.zip', 'html_url' => '' ]
+			[ 'version' => Plugin::VERSION, 'tag' => 'v' . Plugin::VERSION, 'zip_url' => 'https://github.com/netivo/a.zip', 'html_url' => '' ]
 		);
 
 		Functions\when( 'get_transient' )->justReturn( false );
@@ -136,11 +150,13 @@ final class UpdaterTest extends TestCase {
 		mkdir( $extracted . '/netivo-action-logger-mu' );
 		file_put_contents( $extracted . '/netivo-action-logger-mu/netivo-action-logger-mu.php', 'new-bootstrap' );
 		file_put_contents( $extracted . '/netivo-action-logger-mu-loader.php', 'new-loader' );
+		file_put_contents( $extracted . '/unused.zip', 'zip' );
 
 		$config   = Config::from_array( [] );
 		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
 		$releases->shouldReceive( 'latest_release' )->once()->andReturn(
-			[ 'version' => '9.9.9', 'tag' => 'v9.9.9', 'zip_url' => 'https://example.com/a.zip', 'html_url' => 'https://example.com/releases/v9.9.9' ]
+			[ 'version' => '9.9.9', 'tag' => 'v9.9.9', 'zip_url' => 'https://github.com/netivo/a.zip', 'html_url' => 'https://github.com/netivo/releases/v9.9.9', 'sha256' => hash( 'sha256', 'zip' ) ]
 		);
 
 		Functions\when( 'get_transient' )->justReturn( false );
@@ -181,13 +197,14 @@ final class UpdaterTest extends TestCase {
 
 		$config   = Config::from_array( [] );
 		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
 		$releases->shouldReceive( 'latest_release' )->once()->andReturn(
 			[
 				'version'      => '9.9.9',
 				'tag'          => 'v9.9.9',
-				'zip_url'      => 'https://example.com/a.zip',
+				'zip_url'      => 'https://github.com/netivo/a.zip',
 				'html_url'     => '',
-				'checksum_url' => 'https://example.com/a.zip.sha256',
+				'checksum_url' => 'https://github.com/netivo/a.zip.sha256',
 			]
 		);
 
@@ -229,13 +246,14 @@ final class UpdaterTest extends TestCase {
 
 		$config   = Config::from_array( [] );
 		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
 		$releases->shouldReceive( 'latest_release' )->once()->andReturn(
 			[
 				'version'      => '9.9.9',
 				'tag'          => 'v9.9.9',
-				'zip_url'      => 'https://example.com/a.zip',
+				'zip_url'      => 'https://github.com/netivo/a.zip',
 				'html_url'     => '',
-				'checksum_url' => 'https://example.com/a.zip.sha256',
+				'checksum_url' => 'https://github.com/netivo/a.zip.sha256',
 			]
 		);
 
@@ -276,11 +294,12 @@ final class UpdaterTest extends TestCase {
 
 		$config   = Config::from_array( [] );
 		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
 		$releases->shouldReceive( 'latest_release' )->once()->andReturn(
 			[
 				'version'  => '9.9.9',
 				'tag'      => 'v9.9.9',
-				'zip_url'  => 'https://example.com/a.zip',
+				'zip_url'  => 'https://github.com/netivo/a.zip',
 				'html_url' => '',
 				'sha256'   => $digest,
 			]
@@ -349,6 +368,257 @@ final class UpdaterTest extends TestCase {
 		}
 
 		self::assertDirectoryDoesNotExist( $mu_plugins . '/.netivo-action-logger-mu-update-abc123def456' );
+	}
+
+	/**
+	 * Runs apply() against a fixed local zip and a mocked release, returning the result and the double.
+	 *
+	 * @param array<string, mixed> $release Release metadata (merged over safe defaults).
+	 * @param Config|null          $config  Config override.
+	 * @param Client|null          $client  Client override.
+	 * @param Queue|null           $queue   Queue override.
+	 *
+	 * @return array{0: array<string, mixed>, 1: UpdaterUsingFixedDownload}
+	 */
+	private function run_apply( array $release, ?Config $config = null, ?Client $client = null, ?Queue $queue = null ): array {
+		$zip_dir  = $this->make_temp_dir( 'zip-run' );
+		$zip_path = $zip_dir . '/release.zip';
+		file_put_contents( $zip_path, 'zip-bytes' );
+
+		$release = array_merge(
+			[
+				'version'  => '9.9.9',
+				'tag'      => 'v9.9.9',
+				'zip_url'  => 'https://github.com/netivo/a.zip',
+				'html_url' => '',
+				'sha256'   => hash( 'sha256', 'zip-bytes' ),
+			],
+			$release
+		);
+
+		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
+		$releases->shouldReceive( 'latest_release' )->andReturn( $release );
+
+		Functions\when( 'get_transient' )->justReturn( false );
+		Functions\when( 'set_transient' )->justReturn( true );
+		Functions\when( 'wp_get_current_user' )->justReturn( new \WP_User() );
+		Functions\when( 'wp_delete_file' )->alias(
+			static function ( string $file ): void {
+				if ( is_file( $file ) ) {
+					unlink( $file );
+				}
+			}
+		);
+
+		if ( null === $client ) {
+			$client = Mockery::mock( Client::class );
+			$client->shouldReceive( 'send' )->andReturn( new DeliveryResult( DeliveryResult::DELIVERED ) );
+		}
+
+		$updater = new UpdaterUsingFixedDownload( $config ?? Config::from_array( [] ), $client, $releases, $zip_path, $queue );
+
+		return [ $updater->apply(), $updater ];
+	}
+
+	public function test_apply_fails_closed_when_release_has_no_checksum(): void {
+		[ $result, $updater ] = $this->run_apply( [ 'sha256' => null, 'checksum_url' => null ] );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'checksum', $result['error'] );
+		self::assertFalse( $updater->extract_was_called );
+	}
+
+	public function test_apply_rejects_http_zip_url(): void {
+		[ $result, $updater ] = $this->run_apply( [ 'zip_url' => 'http://github.com/netivo/a.zip' ] );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'untrusted', $result['error'] );
+		self::assertFalse( $updater->extract_was_called );
+	}
+
+	public function test_apply_rejects_unlisted_host(): void {
+		[ $result ] = $this->run_apply( [ 'zip_url' => 'https://evil.example.net/a.zip' ] );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'untrusted', $result['error'] );
+	}
+
+	public function test_apply_rejects_unlisted_checksum_host(): void {
+		[ $result ] = $this->run_apply( [ 'sha256' => null, 'checksum_url' => 'https://evil.example.net/a.zip.sha256' ] );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'untrusted', $result['error'] );
+	}
+
+	public function test_apply_allows_the_update_url_host(): void {
+		[ $result, $updater ] = $this->run_apply(
+			[ 'zip_url' => 'https://cdn.example.org/a.zip' ],
+			Config::from_array( [ 'update_url' => 'https://cdn.example.org' ] )
+		);
+
+		self::assertFalse( $result['success'], 'The extract() double throws, so the run still ends in failure.' );
+		self::assertTrue( $updater->extract_was_called );
+	}
+
+	public function test_apply_is_refused_without_the_update_plugins_capability(): void {
+		Functions\when( 'current_user_can' )->justReturn( false );
+
+		[ $result, $updater ] = $this->run_apply( [] );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'not allowed', $result['error'] );
+		self::assertFalse( $updater->extract_was_called );
+	}
+
+	public function test_apply_is_refused_when_file_mods_are_disallowed(): void {
+		Functions\when( 'wp_is_file_mod_allowed' )->justReturn( false );
+
+		[ $result ] = $this->run_apply( [] );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'not allowed', $result['error'] );
+	}
+
+	public function test_apply_is_refused_on_multisite_for_non_super_admins(): void {
+		Functions\when( 'is_multisite' )->justReturn( true );
+		Functions\when( 'is_super_admin' )->justReturn( false );
+
+		[ $result ] = $this->run_apply( [] );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'not allowed', $result['error'] );
+	}
+
+	public function test_apply_is_allowed_on_multisite_for_super_admins(): void {
+		Functions\when( 'is_multisite' )->justReturn( true );
+		Functions\when( 'is_super_admin' )->justReturn( true );
+
+		[ , $updater ] = $this->run_apply( [] );
+
+		self::assertTrue( $updater->extract_was_called );
+	}
+
+	public function test_apply_refuses_a_release_requiring_a_newer_php(): void {
+		[ $result, $updater ] = $this->run_apply( [ 'requires_php' => '99.0' ] );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'requires PHP 99.0', $result['error'] );
+		self::assertFalse( $updater->extract_was_called );
+	}
+
+	public function test_apply_refuses_a_release_requiring_a_newer_wordpress(): void {
+		$GLOBALS['wp_version'] = '5.0';
+
+		[ $result, $updater ] = $this->run_apply( [ 'requires_wp' => '6.3' ] );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'requires WordPress 6.3', $result['error'] );
+		self::assertFalse( $updater->extract_was_called );
+	}
+
+	public function test_apply_queues_the_outcome_event_when_delivery_fails(): void {
+		$client = Mockery::mock( Client::class );
+		$client->shouldReceive( 'send' )->once()->andReturn( new DeliveryResult( DeliveryResult::RETRY, 503, 'HTTP 503' ) );
+		$queue = Mockery::mock( Queue::class );
+		$queue->shouldReceive( 'push' )->once()->withArgs(
+			static fn ( array $events, string $error ): bool => 'mu_plugin_update_failed' === $events[0]['action'] && 'HTTP 503' === $error
+		)->andReturn( 1 );
+
+		$this->run_apply( [ 'sha256' => null, 'checksum_url' => null ], null, $client, $queue );
+	}
+
+	public function test_apply_does_not_queue_when_delivery_succeeds(): void {
+		$queue = Mockery::mock( Queue::class );
+		$queue->shouldNotReceive( 'push' );
+
+		$this->run_apply( [ 'sha256' => null, 'checksum_url' => null ], null, null, $queue );
+	}
+
+	public function test_signature_is_skipped_when_no_key_is_configured(): void {
+		$zip = $this->make_temp_dir( 'sig' ) . '/z.zip';
+		file_put_contents( $zip, 'zip-bytes' );
+
+		( new UpdaterExposingExtract( Config::from_array( [] ), Mockery::mock( Client::class ), Mockery::mock( ReleaseClient::class ) ) )->run_verify_signature( $zip, null, null );
+
+		$this->addToAssertionCount( 1 );
+	}
+
+	/**
+	 * Builds a key pair and a zip, defines the signing-key constant, and returns pieces for the signature tests.
+	 *
+	 * @return array{0: UpdaterExposingExtract, 1: string, 2: string}
+	 */
+	private function signing_fixture(): array {
+		if ( ! function_exists( 'sodium_crypto_sign_keypair' ) ) {
+			$this->markTestSkipped( 'The sodium extension is not available.' );
+		}
+
+		$pair = sodium_crypto_sign_keypair();
+		define( 'NETIVO_ACTION_LOGGER_MU_SIGNING_KEY', base64_encode( sodium_crypto_sign_publickey( $pair ) ) );
+		$zip = $this->make_temp_dir( 'sig' ) . '/z.zip';
+		file_put_contents( $zip, 'zip-bytes' );
+		$signature = base64_encode( sodium_crypto_sign_detached( 'zip-bytes', sodium_crypto_sign_secretkey( $pair ) ) );
+
+		return [
+			new UpdaterExposingExtract( Config::from_array( [] ), Mockery::mock( Client::class ), Mockery::mock( ReleaseClient::class ) ),
+			$zip,
+			$signature,
+		];
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_valid_signature_passes(): void {
+		[ $updater, $zip, $signature ] = $this->signing_fixture();
+
+		$updater->run_verify_signature( $zip, $signature, null );
+
+		$this->addToAssertionCount( 1 );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_signature_is_required_when_a_key_is_configured(): void {
+		[ $updater, $zip ] = $this->signing_fixture();
+
+		$this->expectException( \RuntimeException::class );
+		$this->expectExceptionMessage( 'not signed' );
+		$updater->run_verify_signature( $zip, null, null );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_signature_over_other_bytes_is_rejected(): void {
+		[ $updater, $zip, $signature ] = $this->signing_fixture();
+		file_put_contents( $zip, 'tampered' );
+
+		$this->expectException( \RuntimeException::class );
+		$this->expectExceptionMessage( 'invalid' );
+		$updater->run_verify_signature( $zip, $signature, null );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_malformed_signature_is_rejected(): void {
+		[ $updater, $zip ] = $this->signing_fixture();
+
+		$this->expectException( \RuntimeException::class );
+		$this->expectExceptionMessage( 'malformed' );
+		$updater->run_verify_signature( $zip, base64_encode( 'short' ), null );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_signature_is_fetched_from_the_sig_asset(): void {
+		[ $updater, $zip, $signature ] = $this->signing_fixture();
+		Functions\when( 'wp_remote_get' )->justReturn( [ 'body' => $signature . "\n" ] );
+		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 200 );
+		Functions\when( 'wp_remote_retrieve_body' )->alias( static fn ( array $response ): string => $response['body'] );
+
+		$updater->run_verify_signature( $zip, null, 'https://github.com/netivo/a.zip.sig' );
+
+		$this->addToAssertionCount( 1 );
 	}
 
 	/**
@@ -424,6 +694,10 @@ final class UpdaterUsingFixedExtraction extends Updater {
  * Test double exposing the real extract() so its staging location can be asserted.
  */
 final class UpdaterExposingExtract extends Updater {
+	public function run_verify_signature( string $zip_file, ?string $signature, ?string $signature_url ): void {
+		$this->verify_signature( $zip_file, $signature, $signature_url );
+	}
+
 	public function run_extract( string $zip_file ): string {
 		return $this->extract( $zip_file );
 	}
@@ -442,14 +716,16 @@ final class UpdaterUsingFixedDownload extends Updater {
 	 * @param Client        $client         Ingestion API client.
 	 * @param ReleaseClient $releases       Release lookup.
 	 * @param string        $fixed_zip_path Real file on disk apply() should treat as the downloaded zip.
+	 * @param Queue|null    $queue          Fallback queue.
 	 */
 	public function __construct(
 		Config $config,
 		Client $client,
 		ReleaseClient $releases,
-		private readonly string $fixed_zip_path
+		private readonly string $fixed_zip_path,
+		?Queue $queue = null
 	) {
-		parent::__construct( $config, $client, $releases );
+		parent::__construct( $config, $client, $releases, $queue );
 	}
 
 	protected function download( string $url ): string {

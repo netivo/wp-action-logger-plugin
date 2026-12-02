@@ -86,7 +86,7 @@ final class ReleaseClientTest extends TestCase {
 			static fn ( array $response ): string => $response['body']
 		);
 
-		$release = ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => 'netivo/wp-action-logger-plugin' ] ) ) )->latest_release();
+		$release = ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => 'acme/custom-plugin' ] ) ) )->latest_release();
 
 		self::assertNotNull( $release );
 		self::assertSame( '1.2.3', $release['version'] );
@@ -119,7 +119,7 @@ final class ReleaseClientTest extends TestCase {
 		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 200 );
 		Functions\when( 'wp_remote_retrieve_body' )->alias( static fn ( array $response ): string => $response['body'] );
 
-		$release = ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => 'netivo/wp-action-logger-plugin' ] ) ) )->latest_release();
+		$release = ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => 'acme/custom-plugin' ] ) ) )->latest_release();
 
 		self::assertNotNull( $release );
 		self::assertSame( 'https://example.com/netivo-action-logger-mu-v1.2.3.zip.sha256', $release['checksum_url'] );
@@ -148,7 +148,7 @@ final class ReleaseClientTest extends TestCase {
 		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 200 );
 		Functions\when( 'wp_remote_retrieve_body' )->alias( static fn ( array $response ): string => $response['body'] );
 
-		$release = ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => 'netivo/wp-action-logger-plugin' ] ) ) )->latest_release();
+		$release = ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => 'acme/custom-plugin' ] ) ) )->latest_release();
 
 		self::assertNotNull( $release );
 		self::assertNull( $release['checksum_url'] );
@@ -178,6 +178,64 @@ final class ReleaseClientTest extends TestCase {
 		self::assertNull( ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => 'netivo/x' ] ) ) )->latest_release() );
 	}
 
+	public function test_default_github_repo_is_not_used_as_an_implicit_fallback(): void {
+		Functions\expect( 'wp_remote_get' )->never();
+
+		$release = ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => Config::DEFAULT_UPDATE_REPO ] ) ) )->latest_release();
+
+		self::assertNull( $release );
+	}
+
+	public function test_explicit_github_fallback_records_a_distinct_last_error_and_signature_asset(): void {
+		Functions\when( 'wp_remote_get' )->justReturn(
+			$this->response(
+				200,
+				[
+					'tag_name' => 'v1.2.3',
+					'assets'   => [
+						[ 'name' => 'p-v1.2.3.zip', 'browser_download_url' => 'https://github.com/acme/custom-plugin/releases/download/v1.2.3/p-v1.2.3.zip' ],
+						[ 'name' => 'p-v1.2.3.zip.sig', 'browser_download_url' => 'https://github.com/acme/custom-plugin/releases/download/v1.2.3/p-v1.2.3.zip.sig' ],
+					],
+				]
+			)
+		);
+		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 200 );
+		Functions\when( 'wp_remote_retrieve_body' )->alias( static fn ( array $response ): string => $response['body'] );
+
+		$client  = new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => 'acme/custom-plugin' ] ) );
+		$release = $client->latest_release();
+
+		self::assertNotNull( $release );
+		self::assertSame( 'https://github.com/acme/custom-plugin/releases/download/v1.2.3/p-v1.2.3.zip.sig', $release['signature_url'] );
+		self::assertStringContainsString( 'acme/custom-plugin', $client->last_error() );
+	}
+
+	public function test_manifest_signature_fields_are_passed_through(): void {
+		Functions\when( 'wp_remote_get' )->justReturn(
+			$this->response(
+				200,
+				[
+					'latest'   => '0.7.0',
+					'versions' => [
+						'0.7.0' => [
+							'download_url' => 'https://github.com/netivo/a.zip',
+							'signature'    => 'c2ln',
+							'checksum'     => [ 'value' => str_repeat( 'a', 64 ) ],
+						],
+					],
+				]
+			)
+		);
+		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 200 );
+		Functions\when( 'wp_remote_retrieve_body' )->alias( static fn ( array $response ): string => $response['body'] );
+
+		$client  = new ReleaseClient( Config::from_array( [ 'update_url' => 'https://updates.netivo.dev' ] ) );
+		$release = $client->latest_release();
+
+		self::assertNotNull( $release );
+		self::assertSame( 'c2ln', $release['signature'] );
+		self::assertSame( '', $client->last_error() );
+	}
 	/**
 	 * @param array<string, mixed> $body_data
 	 *

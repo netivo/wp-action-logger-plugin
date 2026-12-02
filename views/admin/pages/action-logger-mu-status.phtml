@@ -16,11 +16,13 @@
  * @var string                    $last_error
  * @var int|null                  $last_error_at
  * @var int                       $dropped_total
+ * @var int                       $evicted_critical
  * @var int|false                 $next_run
  * @var string                    $version
  * @var array{type: string, message: string}|null $notice
  * @var bool                      $can_send
  * @var bool                      $update_available
+ * @var bool                      $can_apply_update
  * @var string|null               $latest_version
  * @var int                       $update_checked_at
  * @var array{local_enabled: bool, enabled: bool, key_prefix: string, sample_rate: float, local_sample_rate: float|null, exclude_capability: string, fetched_at: int, last_error: string, next_refresh: int|false}|null $vitals
@@ -136,6 +138,15 @@ $nt_al_mu_format = static function ( ?int $timestamp ): string {
 			<td><?php echo esc_html( number_format_i18n( (int) $dropped_total ) ); ?></td>
 		</tr>
 	<?php endif; ?>
+	<?php if ( $evicted_critical > 0 ) : ?>
+		<tr>
+			<th scope="row"><?php esc_html_e( 'Critical events lost', 'netivo' ); ?></th>
+			<td>
+				<?php echo esc_html( number_format_i18n( (int) $evicted_critical ) ); ?>
+				<p class="description"><?php esc_html_e( 'Critical events evicted from the full local queue before delivery.', 'netivo' ); ?></p>
+			</td>
+		</tr>
+	<?php endif; ?>
 	<?php if ( is_array( $vitals ) ) : ?>
 		<tr>
 			<th scope="row"><?php esc_html_e( 'Web Vitals', 'netivo' ); ?></th>
@@ -207,7 +218,7 @@ $nt_al_mu_format = static function ( ?int $timestamp ): string {
 		<button type="submit" name="operation" value="check_update" class="button">
 			<?php esc_html_e( 'Check for updates', 'netivo' ); ?>
 		</button>
-		<button type="submit" name="operation" value="apply_update" class="button" <?php disabled( ! $update_available ); ?> onclick="return confirm('<?php echo esc_js( __( 'This will replace the plugin files on this site from the latest release. Continue?', 'netivo' ) ); ?>');">
+		<button type="submit" name="operation" value="apply_update" class="button" <?php disabled( ! $update_available || ! $can_apply_update ); ?> onclick="return confirm('<?php echo esc_js( __( 'This will replace the plugin files on this site from the latest release. Continue?', 'netivo' ) ); ?>');">
 			<?php esc_html_e( 'Update now', 'netivo' ); ?>
 		</button>
 	</p>

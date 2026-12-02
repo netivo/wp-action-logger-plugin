@@ -71,7 +71,7 @@ define( 'NETIVO_ACTION_LOGGER_MU_API_KEY', 'nt_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | `trusted_proxies` | `NETIVO_ACTION_LOGGER_MU_TRUSTED_PROXIES` | `[]` | Proxy IPs whose `X-Forwarded-For` is trusted for the client IP |
 | `update_url` | `NETIVO_ACTION_LOGGER_MU_UPDATE_URL` | `https://updates.netivo.dev` | Cloudflare update repository base URL |
 | `update_slug` | `NETIVO_ACTION_LOGGER_MU_UPDATE_SLUG` | `netivo-action-logger-mu` | Plugin repository identifier slug |
-| `update_repo` | `NETIVO_ACTION_LOGGER_MU_UPDATE_REPO` | `netivo/wp-action-logger-plugin` | Legacy fallback `owner/repo` for direct GitHub release checks |
+| `update_repo` | `NETIVO_ACTION_LOGGER_MU_UPDATE_REPO` | `netivo/wp-action-logger-plugin` (not used unless changed) | Opt-in fallback `owner/repo` for direct GitHub release checks; the default value is ignored |
 | `update_token` | `NETIVO_ACTION_LOGGER_MU_UPDATE_TOKEN` | — | Legacy optional GitHub token |
 | `vitals_enabled` | `NETIVO_ACTION_LOGGER_MU_VITALS_ENABLED` | `true` | Load the Web Vitals collector on front-end pages |
 | `vitals_sample_rate` | `NETIVO_ACTION_LOGGER_MU_VITALS_SAMPLE_RATE` | — | 0–1; overrides the dashboard sample rate (default 100 %) |
@@ -144,6 +144,47 @@ exactly (loader file + plugin directory).
 - A "Check for updates" button on the status page forces a fresh check,
   bypassing the 12-hour cache.
 
+### Update security
+
+- **Who can apply**: the "Update now" action requires `update_plugins`, file
+  modifications to be allowed (`wp_is_file_mod_allowed()`, so `DISALLOW_FILE_MODS`
+  blocks it), and, on multisite, a super admin. The button is disabled otherwise.
+  Optionally define `NETIVO_ACTION_LOGGER_MU_ALLOWED_USERS` (comma-separated user
+  IDs or logins, e.g. `'1,deploy-bot'`) to restrict it further; when defined, only
+  those users may apply an update.
+- **`Access\Guard` is UI-only**: it hides the screen from users whose email domain
+  is not allow-listed, but trusts an unverified email address. It is not an
+  authorization boundary; the capability checks and the nonce are.
+- **Fail closed**: a release is refused unless it publishes a SHA-256 (or a
+  checksum URL), and the zip, checksum and signature URLs must be `https` on
+  `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`
+  or the host of `update_url`. A release requiring a newer PHP or WordPress than
+  the site runs is refused.
+- **GitHub fallback is opt-in**: it is used only when `update_repo` is set to a
+  repository other than the built-in default. Private repositories are not
+  supported: the token only authenticates the release metadata call, and assets
+  are downloaded anonymously.
+- **Ed25519 signatures**: the SHA-256 comes from the same origin as the zip, so
+  it only proves integrity. To authenticate releases, sign the zip in CI and ship
+  the public key:
+
+  ```php
+  // One-time: generate a key pair. Keep the secret key in a CI secret.
+  $pair   = sodium_crypto_sign_keypair();
+  $public = base64_encode( sodium_crypto_sign_publickey( $pair ) ); // -> Updater::SIGNING_PUBLIC_KEY
+  $secret = base64_encode( sodium_crypto_sign_secretkey( $pair ) ); // -> CI secret
+
+  // In CI, after building the zip: sign the raw zip bytes.
+  $zip       = file_get_contents( 'netivo-action-logger-mu-vX.Y.Z.zip' );
+  $signature = base64_encode( sodium_crypto_sign_detached( $zip, base64_decode( $secret ) ) );
+  ```
+
+  Publish the signature either as a `signature` field next to the checksum in the
+  manifest's version entry, or as a `<zip-filename>.sig` release asset (base64
+  body; also `signature_url` in the manifest). Set the public key in
+  `Updater::SIGNING_PUBLIC_KEY` or the `NETIVO_ACTION_LOGGER_MU_SIGNING_KEY`
+  constant. While no key is configured (the shipped default) signatures are not
+  checked; once a key is configured, every update must carry a valid signature.
 ## Hooks
 | Filter | Purpose |
 |---|---|

@@ -20,10 +20,19 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Class ReleaseClient
  *
  * Reads the latest published release from the Netivo Cloudflare repository
- * (`Config::update_url()`), falling back to GitHub Releases if an external
- * GitHub repository is configured directly.
+ * (`Config::update_url()`). GitHub Releases are used only as an explicit,
+ * opt-in fallback: when `update_repo` is set to something other than the
+ * built-in default. Private repositories are not supported: the token is sent
+ * for the release metadata call only, and release assets are fetched anonymously.
  */
 class ReleaseClient {
+
+	/**
+	 * Reason the last latest_release() call fell back or failed, empty otherwise.
+	 *
+	 * @var string
+	 */
+	private string $last_error = '';
 
 	/**
 	 * ReleaseClient constructor.
@@ -43,6 +52,8 @@ class ReleaseClient {
 	 *     html_url: string,
 	 *     checksum_url: string|null,
 	 *     sha256: string|null,
+	 *     signature?: string|null,
+	 *     signature_url?: string|null,
 	 *     requires_php?: string,
 	 *     requires_wp?: string,
 	 *     tested_wp?: string,
@@ -50,6 +61,8 @@ class ReleaseClient {
 	 * }|null
 	 */
 	public function latest_release(): ?array {
+		$this->last_error = '';
+
 		$url = trim( $this->config->update_url() );
 		if ( '' !== $url ) {
 			$manifest_release = $this->latest_from_manifest( $url, $this->config->update_slug() );
@@ -58,12 +71,24 @@ class ReleaseClient {
 			}
 		}
 
+		// The GitHub fallback is opt-in: the built-in default repository is never used implicitly.
 		$repo = trim( $this->config->update_repo() );
 		if ( '' !== $repo ) {
+			$this->last_error = 'The update manifest was unavailable; fell back to the configured GitHub repository ' . $repo . '.';
+
 			return $this->latest_from_github( $repo );
 		}
 
 		return null;
+	}
+
+	/**
+	 * Why the last latest_release() call used the GitHub fallback; empty when it did not.
+	 *
+	 * @return string
+	 */
+	public function last_error(): string {
+		return $this->last_error;
 	}
 
 	/**
@@ -79,6 +104,8 @@ class ReleaseClient {
 	 *     html_url: string,
 	 *     checksum_url: string|null,
 	 *     sha256: string|null,
+	 *     signature: string|null,
+	 *     signature_url: string|null,
 	 *     requires_php: string,
 	 *     requires_wp: string,
 	 *     tested_wp: string,
@@ -136,6 +163,8 @@ class ReleaseClient {
 			'html_url'     => isset( $data['homepage'] ) && is_string( $data['homepage'] ) ? $data['homepage'] : '',
 			'checksum_url' => $checksum_url,
 			'sha256'       => $sha256,
+			'signature'    => isset( $version_data['signature'] ) && is_string( $version_data['signature'] ) ? trim( $version_data['signature'] ) : null,
+			'signature_url' => isset( $version_data['signature_url'] ) && is_string( $version_data['signature_url'] ) ? $version_data['signature_url'] : null,
 			'requires_php' => isset( $version_data['requires_php'] ) && is_string( $version_data['requires_php'] ) ? $version_data['requires_php'] : '8.2',
 			'requires_wp'  => isset( $version_data['requires_wp'] ) && is_string( $version_data['requires_wp'] ) ? $version_data['requires_wp'] : '6.3',
 			'tested_wp'    => isset( $version_data['tested_wp'] ) && is_string( $version_data['tested_wp'] ) ? $version_data['tested_wp'] : '6.7',
@@ -154,7 +183,8 @@ class ReleaseClient {
 	 *     zip_url: string,
 	 *     html_url: string,
 	 *     checksum_url: string|null,
-	 *     sha256: null
+	 *     sha256: null,
+	 *     signature_url: string|null
 	 * }|null
 	 */
 	private function latest_from_github( string $repo ): ?array {
@@ -200,8 +230,9 @@ class ReleaseClient {
 			'tag'          => $release['tag_name'],
 			'zip_url'      => $zip_url,
 			'html_url'     => is_string( $release['html_url'] ?? null ) ? $release['html_url'] : '',
-			'checksum_url' => self::checksum_asset_url( $release, $zip_url ),
+			'checksum_url' => self::sibling_asset_url( $release, $zip_url, '.sha256' ),
 			'sha256'       => null,
+			'signature_url' => self::sibling_asset_url( $release, $zip_url, '.sig' ),
 		];
 	}
 
@@ -230,24 +261,22 @@ class ReleaseClient {
 	}
 
 	/**
-	 * Finds a `<zip-filename>.sha256` asset published alongside the zip, if
-	 * any. This is a corruption/truncation check only, not independent
-	 * artifact authentication: the digest is fetched from the same GitHub
-	 * release response as the zip itself, so it does not protect against a
-	 * compromised release pipeline or repository, only against a damaged or
-	 * incomplete download. Older releases published before this file existed
-	 * simply have no such asset, which `Updater` treats as "nothing to check"
-	 * rather than a failure.
+	 * Finds a `<zip-filename><suffix>` asset (`.sha256` checksum or `.sig`
+	 * Ed25519 signature) published alongside the zip, if any. The checksum only
+	 * proves integrity (it comes from the same release as the zip); the signature
+	 * is what authenticates it. A release without the asset yields null, which
+	 * `Updater` treats as a failure when a checksum or a signing key is required.
 	 *
 	 * @param array<string, mixed> $release Decoded GitHub release.
 	 * @param string                $zip_url Resolved zip asset URL, to derive the expected sibling filename.
+	 * @param string                $suffix  Filename suffix appended to the zip name (`.sha256` or `.sig`).
 	 *
 	 * @return string|null
 	 */
-	private static function checksum_asset_url( array $release, string $zip_url ): ?string {
+	private static function sibling_asset_url( array $release, string $zip_url, string $suffix ): ?string {
 		$assets        = is_array( $release['assets'] ?? null ) ? $release['assets'] : [];
 		$zip_basename  = basename( (string) wp_parse_url( $zip_url, PHP_URL_PATH ) );
-		$expected_name = $zip_basename . '.sha256';
+		$expected_name = $zip_basename . $suffix;
 
 		foreach ( $assets as $asset ) {
 			if (

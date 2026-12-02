@@ -8,6 +8,8 @@ use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 use Netivo\ActionLoggerMU\Access\Guard;
 use Netivo\ActionLoggerMU\Tests\TestCase;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use WP_User;
 
 final class GuardTest extends TestCase {
@@ -58,4 +60,22 @@ final class GuardTest extends TestCase {
 
 		self::assertFalse( Guard::current_user_is_privileged() );
 	}
-}
+
+	public function test_current_user_is_listed_without_an_allow_list_constant(): void {
+		self::assertTrue( Guard::current_user_is_listed() );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_current_user_is_listed_matches_ids_and_logins(): void {
+		define( 'NETIVO_ACTION_LOGGER_MU_ALLOWED_USERS', '7, Alice' );
+
+		Functions\when( 'wp_get_current_user' )->justReturn( new WP_User( [ 'ID' => 7, 'user_login' => 'bob' ] ) );
+		self::assertTrue( Guard::current_user_is_listed() );
+
+		Functions\when( 'wp_get_current_user' )->justReturn( new WP_User( [ 'ID' => 9, 'user_login' => 'alice' ] ) );
+		self::assertTrue( Guard::current_user_is_listed() );
+
+		Functions\when( 'wp_get_current_user' )->justReturn( new WP_User( [ 'ID' => 9, 'user_login' => 'mallory' ] ) );
+		self::assertFalse( Guard::current_user_is_listed() );
+	}}

@@ -21,6 +21,13 @@ if ( ! defined( 'ABSPATH' ) ) {
  * "Must Use" plugins list) is limited to known staff email domains, since there
  * is nothing here for a client to configure — settings are read-only and come
  * from wp-config.php.
+ *
+ * This is a UI-visibility filter only, NOT an authorization boundary: it trusts
+ * the account's (possibly unverified) email domain. The real gates for any
+ * action are the `manage_options` / `update_plugins` capabilities and the
+ * nonce. For the self-updater, defining NETIVO_ACTION_LOGGER_MU_ALLOWED_USERS
+ * (comma-separated user IDs or logins) additionally restricts who may apply an
+ * update; see current_user_is_listed().
  */
 final class Guard {
 
@@ -45,6 +52,37 @@ final class Guard {
 		}
 
 		return self::email_is_privileged( wp_get_current_user()->user_email );
+	}
+
+	/**
+	 * Whether the signed-in user is on the optional explicit allow-list for the
+	 * updater action. With NETIVO_ACTION_LOGGER_MU_ALLOWED_USERS undefined or
+	 * empty there is no list and every user passes; when defined, only the user
+	 * IDs or logins it names (comma-separated) pass.
+	 *
+	 * @return bool
+	 */
+	public static function current_user_is_listed(): bool {
+		if ( ! defined( 'NETIVO_ACTION_LOGGER_MU_ALLOWED_USERS' ) ) {
+			return true;
+		}
+
+		$raw = NETIVO_ACTION_LOGGER_MU_ALLOWED_USERS;
+		if ( ! is_string( $raw ) && ! is_int( $raw ) ) {
+			return false;
+		}
+
+		$entries = array_filter( array_map( 'trim', explode( ',', strtolower( (string) $raw ) ) ), static fn ( string $entry ): bool => '' !== $entry );
+		if ( [] === $entries ) {
+			return true;
+		}
+
+		$user = wp_get_current_user();
+		if ( $user->ID <= 0 ) {
+			return false;
+		}
+
+		return in_array( (string) $user->ID, $entries, true ) || in_array( strtolower( $user->user_login ), $entries, true );
 	}
 
 	/**

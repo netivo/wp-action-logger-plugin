@@ -11,7 +11,11 @@ use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Payload\Actor;
 use Netivo\ActionLoggerMU\Payload\EventPayload;
 use Netivo\ActionLoggerMU\Plugin;
+use Netivo\ActionLoggerMU\Access\Guard;
 use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Transport\Queue;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use RuntimeException;
 use Throwable;
 use WP_Error;
@@ -34,7 +38,10 @@ if ( ! defined( 'ABSPATH' ) ) {
  * (like Admin\Page\Status::ping()) so the triggering admin sees right away
  * whether the event itself reached the API.
  *
- * phpcs:disable Generic.PHP.NoSilencedErrors.Forbidden, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_rename, WordPressVIPMinimum.Functions.RestrictedFunctions.directory_rmdir -- self-update intentionally replaces files directly on the local filesystem of wp-content/mu-plugins/ (never a VIP-hosted, FTP-abstracted install); WP_Filesystem() is used for the download/extract steps, and the atomic rename()/rmdir() swap below has explicit backup and rollback on failure.
+ * Trust model: the zip is accepted only over https from an allow-listed host, must
+ * match a published SHA-256 and, once a signing key is configured, carry a valid
+ * Ed25519 signature (see SIGNING_PUBLIC_KEY). The SHA-256 alone proves integrity,
+ * not authenticity, as it comes from the same origin as the zip.
  */
 class Updater {
 
@@ -50,17 +57,55 @@ class Updater {
 	private const CHECK_INTERVAL = 12 * HOUR_IN_SECONDS;
 
 	/**
+	 * Base64-encoded Ed25519 public key (32 raw bytes) release zips are signed
+	 * with. Empty until a key pair is generated (see README); can be overridden
+	 * by the NETIVO_ACTION_LOGGER_MU_SIGNING_KEY constant. When a key is
+	 * configured, a valid signature is REQUIRED for every update.
+	 */
+	public const SIGNING_PUBLIC_KEY = '';
+
+	/**
+	 * Hosts release assets may be downloaded from (besides the update_url host).
+	 */
+	private const ALLOWED_HOSTS = [ 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com' ];
+
+	/**
 	 * Updater constructor.
 	 *
 	 * @param Config        $config   Module configuration.
 	 * @param Client        $client   Ingestion API client, used to report the outcome.
 	 * @param ReleaseClient $releases Reads the latest release from the update repository.
+	 * @param Queue|null    $queue    Fallback queue for the outcome event when it cannot be delivered; defaults to a new Queue.
 	 */
 	public function __construct(
 		private readonly Config $config,
 		private readonly Client $client,
-		private readonly ReleaseClient $releases
+		private readonly ReleaseClient $releases,
+		private readonly ?Queue $queue = null
 	) {
+	}
+
+	/**
+	 * Whether the current user may apply an update: `update_plugins`, file
+	 * modifications allowed (DISALLOW_FILE_MODS), super admin on multisite, and
+	 * listed in NETIVO_ACTION_LOGGER_MU_ALLOWED_USERS when that is defined.
+	 *
+	 * @return bool
+	 */
+	public function can_apply(): bool {
+		if ( ! current_user_can( 'update_plugins' ) ) {
+			return false;
+		}
+
+		if ( function_exists( 'wp_is_file_mod_allowed' ) && ! wp_is_file_mod_allowed( 'netivo_action_logger_mu_update' ) ) {
+			return false;
+		}
+
+		if ( function_exists( 'is_multisite' ) && is_multisite() && ! is_super_admin() ) {
+			return false;
+		}
+
+		return Guard::current_user_is_listed();
 	}
 
 	/**
@@ -98,6 +143,7 @@ class Updater {
 			'latest_version'   => null,
 			'update_available' => false,
 			'release'          => null,
+			'warning'          => '',
 		];
 
 		if ( null !== $release ) {
@@ -105,6 +151,8 @@ class Updater {
 			$result['update_available'] = version_compare( $release['version'], Plugin::VERSION, '>' );
 			$result['release']          = $release;
 		}
+
+		$result['warning'] = $this->releases->last_error();
 
 		set_transient( self::CHECK_TRANSIENT, $result, self::CHECK_INTERVAL );
 
@@ -119,6 +167,10 @@ class Updater {
 	 * @return array{success: bool, old_version: string, new_version: string, error: string}
 	 */
 	public function apply(): array {
+		if ( ! $this->can_apply() ) {
+			return $this->finish( false, Plugin::VERSION, '', 'You are not allowed to update this plugin.' );
+		}
+
 		$check   = $this->check( true );
 		$release = $check['release'];
 
@@ -127,6 +179,9 @@ class Updater {
 		}
 
 		try {
+			$this->assert_requirements( $release );
+			$this->assert_trusted_urls( $release );
+			$this->assert_has_checksum( $release );
 			$zip = $this->download( $release['zip_url'] );
 		} catch ( Throwable $e ) {
 			return $this->finish( false, Plugin::VERSION, $release['version'], $e->getMessage() );
@@ -134,6 +189,7 @@ class Updater {
 
 		try {
 			$this->verify_checksum( $zip, $release['checksum_url'] ?? null, $release['sha256'] ?? null );
+			$this->verify_signature( $zip, $release['signature'] ?? null, $release['signature_url'] ?? null );
 		} catch ( Throwable $e ) {
 			wp_delete_file( $zip );
 
@@ -165,6 +221,143 @@ class Updater {
 	}
 
 	/**
+	 * Refuses a release that needs a newer PHP or WordPress than is running.
+	 *
+	 * @param array<string, mixed> $release Release metadata.
+	 *
+	 * @return void
+	 *
+	 * @throws RuntimeException When a requirement is not met.
+	 */
+	private function assert_requirements( array $release ): void {
+		$requires_php = isset( $release['requires_php'] ) && is_string( $release['requires_php'] ) ? $release['requires_php'] : '';
+		if ( '' !== $requires_php && version_compare( PHP_VERSION, $requires_php, '<' ) ) {
+			throw new RuntimeException( sprintf( 'This release requires PHP %1$s or newer (running %2$s).', $requires_php, PHP_VERSION ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
+		}
+
+		$requires_wp = isset( $release['requires_wp'] ) && is_string( $release['requires_wp'] ) ? $release['requires_wp'] : '';
+		$wp_version  = isset( $GLOBALS['wp_version'] ) && is_string( $GLOBALS['wp_version'] ) ? $GLOBALS['wp_version'] : '';
+		if ( '' !== $requires_wp && '' !== $wp_version && version_compare( $wp_version, $requires_wp, '<' ) ) {
+			throw new RuntimeException( sprintf( 'This release requires WordPress %1$s or newer (running %2$s).', $requires_wp, $wp_version ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
+		}
+	}
+
+	/**
+	 * Fails closed unless the release publishes a SHA-256 digest or a checksum URL.
+	 *
+	 * @param array<string, mixed> $release Release metadata.
+	 *
+	 * @return void
+	 *
+	 * @throws RuntimeException When no checksum is available.
+	 */
+	private function assert_has_checksum( array $release ): void {
+		$has_sha = isset( $release['sha256'] ) && is_string( $release['sha256'] ) && '' !== $release['sha256'];
+		$has_url = isset( $release['checksum_url'] ) && is_string( $release['checksum_url'] ) && '' !== $release['checksum_url'];
+
+		if ( ! $has_sha && ! $has_url ) {
+			throw new RuntimeException( 'The release does not publish a checksum; refusing to install it.' );
+		}
+	}
+
+	/**
+	 * Requires the zip, checksum and signature URLs to be https on an allow-listed host.
+	 *
+	 * @param array<string, mixed> $release Release metadata.
+	 *
+	 * @return void
+	 *
+	 * @throws RuntimeException When a URL is not trusted.
+	 */
+	private function assert_trusted_urls( array $release ): void {
+		foreach ( [ 'zip_url', 'checksum_url', 'signature_url' ] as $key ) {
+			$url = $release[ $key ] ?? null;
+			if ( null === $url || '' === $url ) {
+				continue;
+			}
+			if ( ! is_string( $url ) || ! $this->is_trusted_url( $url ) ) {
+				throw new RuntimeException( 'The release uses an untrusted download location; refusing to install it.' );
+			}
+		}
+	}
+
+	/**
+	 * Whether a URL is https and on an allow-listed host.
+	 *
+	 * @param string $url URL to check.
+	 *
+	 * @return bool
+	 */
+	private function is_trusted_url( string $url ): bool {
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) || ! isset( $parts['scheme'], $parts['host'] ) || 'https' !== strtolower( $parts['scheme'] ) ) {
+			return false;
+		}
+
+		$allowed    = self::ALLOWED_HOSTS;
+		$update_url = wp_parse_url( trim( $this->config->update_url() ) );
+		if ( is_array( $update_url ) && isset( $update_url['host'] ) ) {
+			$allowed[] = $update_url['host'];
+		}
+
+		return in_array( strtolower( $parts['host'] ), array_map( 'strtolower', $allowed ), true );
+	}
+
+	/**
+	 * Verifies the Ed25519 signature of the zip when a signing key is configured.
+	 * With no key configured the check is skipped; with one, it is mandatory.
+	 *
+	 * @param string      $zip_file      Path to the downloaded zip.
+	 * @param string|null $signature     Base64 detached signature from the release metadata.
+	 * @param string|null $signature_url `.sig` asset URL (base64 body), used when no inline signature exists.
+	 *
+	 * @return void
+	 *
+	 * @throws RuntimeException When the signature is missing, malformed or invalid.
+	 */
+	protected function verify_signature( string $zip_file, ?string $signature, ?string $signature_url ): void {
+		$key = defined( 'NETIVO_ACTION_LOGGER_MU_SIGNING_KEY' ) && is_string( NETIVO_ACTION_LOGGER_MU_SIGNING_KEY )
+			? NETIVO_ACTION_LOGGER_MU_SIGNING_KEY
+			: self::SIGNING_PUBLIC_KEY;
+		$key = trim( $key );
+		if ( '' === $key ) {
+			return;
+		}
+
+		if ( ( null === $signature || '' === $signature ) && null !== $signature_url && '' !== $signature_url ) {
+			// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.wp_remote_get_wp_remote_get,WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout -- small signature fetch during an explicit admin-triggered update.
+			$response = wp_remote_get( $signature_url, [ 'timeout' => 10 ] );
+			if ( $response instanceof WP_Error ) {
+				throw new RuntimeException( 'Could not fetch the release signature.' );
+			}
+			$code = (int) wp_remote_retrieve_response_code( $response );
+			if ( $code < 200 || $code >= 300 ) {
+				throw new RuntimeException( 'Could not fetch the release signature.' );
+			}
+			$signature = trim( (string) wp_remote_retrieve_body( $response ) );
+		}
+
+		if ( null === $signature || '' === $signature ) {
+			throw new RuntimeException( 'The release is not signed; refusing to install it.' );
+		}
+
+		if ( ! function_exists( 'sodium_crypto_sign_verify_detached' ) ) {
+			throw new RuntimeException( 'Signature verification is unavailable (sodium extension missing).' );
+		}
+
+		$raw_key = base64_decode( $key, true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- decoding a public key and a detached signature, not obfuscation.
+		$raw_sig = base64_decode( $signature, true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- see above.
+		if ( false === $raw_key || SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES !== strlen( $raw_key ) || false === $raw_sig || SODIUM_CRYPTO_SIGN_BYTES !== strlen( $raw_sig ) ) {
+			throw new RuntimeException( 'The release signature is malformed.' );
+		}
+
+		$bytes = file_get_contents( $zip_file ); // phpcs:ignore WordPressVIPMinimum.Performance.FetchingRemoteData.FileGetContentsUnknown -- local temporary file.
+		if ( false === $bytes || ! sodium_crypto_sign_verify_detached( $raw_sig, $bytes, $raw_key ) ) {
+			throw new RuntimeException( 'The release signature is invalid.' );
+		}
+	}
+
+	/**
 	 * Downloads a release asset to a temporary file.
 	 *
 	 * @param string $url Asset URL.
@@ -180,7 +373,7 @@ class Updater {
 
 		$file = download_url( $url, 30 );
 		if ( $file instanceof WP_Error ) {
-			throw new RuntimeException( $file->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- never rendered.
+			throw new RuntimeException( $file->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
 		}
 
 		return $file;
@@ -188,7 +381,7 @@ class Updater {
 
 	/**
 	 * Verifies a downloaded zip against a precomputed `.sha256` checksum or
-	 * an asset URL published alongside it, when one exists.
+	 * an asset URL published alongside it. Fails closed when neither exists.
 	 *
 	 * When an explicit sha256 hex digest is provided directly in the release
 	 * metadata (e.g. from the Cloudflare repository manifest), it is verified
@@ -217,18 +410,18 @@ class Updater {
 			return;
 		}
 
-		if ( null === $checksum_url ) {
-			return;
+		if ( null === $checksum_url || '' === $checksum_url ) {
+			throw new RuntimeException( 'The release does not publish a checksum; refusing to install it.' );
 		}
 
 		// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.wp_remote_get_wp_remote_get,WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout -- small, read-only text-file fetch, same trust level as the release metadata call in ReleaseClient; a slightly longer timeout than that 3s call is tolerable since this only runs during an explicit admin-triggered update, never a page load.
 		$response = wp_remote_get( $checksum_url, [ 'timeout' => 10 ] );
 		if ( $response instanceof WP_Error ) {
-			throw new RuntimeException( 'Could not fetch the release checksum: ' . $response->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- never rendered.
+			throw new RuntimeException( 'Could not fetch the release checksum: ' . $response->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
 		}
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		if ( $code < 200 || $code >= 300 ) {
-			throw new RuntimeException( 'Could not fetch the release checksum (HTTP ' . $code . ').' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- never rendered.
+			throw new RuntimeException( 'Could not fetch the release checksum (HTTP ' . $code . ').' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
 		}
 
 		$body = trim( (string) wp_remote_retrieve_body( $response ) );
@@ -275,11 +468,13 @@ class Updater {
 		$result = unzip_file( $zip_file, $destination );
 		if ( $result instanceof WP_Error ) {
 			$this->remove_directory( $destination );
-			throw new RuntimeException( $result->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- never rendered.
+			throw new RuntimeException( $result->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
 		}
 
 		return $destination;
 	}
+
+	// phpcs:disable Generic.PHP.NoSilencedErrors.Forbidden, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_rename, WordPressVIPMinimum.Functions.RestrictedFunctions.directory_rmdir -- self-update intentionally replaces files directly on the local filesystem of wp-content/mu-plugins/ (never a VIP-hosted, FTP-abstracted install); WP_Filesystem() is used for the download/extract steps, and the atomic rename()/rmdir() swap below has explicit backup and rollback on failure.
 
 	/**
 	 * Replaces the currently running loader file and plugin directory with
@@ -324,6 +519,35 @@ class Updater {
 
 		$this->remove_directory( $backup_dir );
 		wp_delete_file( $backup_loader );
+		$this->invalidate_opcache( $plugin_dir, $loader_file );
+	}
+
+	/**
+	 * Drops swapped-in PHP files from opcache so the new code is used at once
+	 * even when `opcache.validate_timestamps` is off.
+	 *
+	 * @param string $plugin_dir  Installed plugin directory.
+	 * @param string $loader_file Installed loader file.
+	 *
+	 * @return void
+	 */
+	private function invalidate_opcache( string $plugin_dir, string $loader_file ): void {
+		if ( ! function_exists( 'opcache_invalidate' ) ) {
+			return;
+		}
+
+		opcache_invalidate( $loader_file, true ); // phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.opcache_opcache_invalidate -- self-hosted mu-plugin (never VIP); required so swapped files take effect when validate_timestamps is off.
+
+		if ( ! is_dir( $plugin_dir ) ) {
+			return;
+		}
+
+		$iterator = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $plugin_dir, RecursiveDirectoryIterator::SKIP_DOTS ) );
+		foreach ( $iterator as $file ) {
+			if ( $file instanceof \SplFileInfo && $file->isFile() && 'php' === strtolower( $file->getExtension() ) ) {
+				opcache_invalidate( $file->getPathname(), true ); // phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.opcache_opcache_invalidate -- self-hosted mu-plugin (never VIP); required so swapped files take effect when validate_timestamps is off.
+			}
+		}
 	}
 
 	/**
@@ -353,6 +577,8 @@ class Updater {
 
 		@rmdir( $path );
 	}
+
+	// phpcs:enable Generic.PHP.NoSilencedErrors.Forbidden, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_rename, WordPressVIPMinimum.Functions.RestrictedFunctions.directory_rmdir
 
 	/**
 	 * Reports an apply() outcome as an audit event, sent immediately so the
@@ -386,7 +612,11 @@ class Updater {
 				$success ? 'warning' : 'critical'
 			);
 
-			$this->client->send( [ $event->to_array() ] );
+			$payload = $event->to_array();
+			$sent    = $this->client->send( [ $payload ] );
+			if ( ! $sent->is_delivered() ) {
+				( $this->queue ?? new Queue() )->push( [ $payload ], $sent->error() );
+			}
 		} catch ( Throwable $e ) {
 			unset( $e );
 		}
