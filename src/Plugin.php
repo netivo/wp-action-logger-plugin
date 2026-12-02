@@ -58,7 +58,7 @@ class Plugin {
 	 * Keep this in sync with the tag applied to the mirrored repository on
 	 * every release that touches this package.
 	 */
-	public const VERSION = '0.10.0';
+	public const VERSION = '1.0.0';
 
 	/**
 	 * Resolved configuration.
@@ -217,7 +217,10 @@ class Plugin {
 				$listener->register();
 			}
 
-			( new RuntimeInterceptor( $this->error_dispatcher ) )->register();
+			( new RuntimeInterceptor(
+				$this->error_dispatcher,
+				[ [ $this->error_dispatcher, 'flush_to_queue' ], [ $this->dispatcher, 'flush_to_queue' ] ]
+			) )->register();
 
 			$this->boot_vitals( $config );
 			$this->boot_admin();
@@ -318,7 +321,7 @@ class Plugin {
 			return;
 		}
 
-		$updater = new Updater( $this->config, $this->client, new ReleaseClient( $this->config ) );
+		$updater = new Updater( $this->config, $this->client, new ReleaseClient( $this->config ), $this->queue );
 
 		new Admin( $this->config, $this->queue, $this->status, $this->client, $this->worker, $updater, $this->vitals_remote );
 	}

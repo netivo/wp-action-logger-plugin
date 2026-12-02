@@ -7,6 +7,8 @@
 
 namespace Netivo\ActionLoggerMU\Listeners;
 
+use Netivo\ActionLoggerMU\Payload\EventPayload;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	header( 'HTTP/1.0 403 Forbidden' );
 	exit;
@@ -96,7 +98,8 @@ class SettingsListener extends AbstractListener {
 			return;
 		}
 
-		$severity = $tracked[ $option ];
+		// A filter may return anything: an unknown severity would make the payload invalid and lose the event.
+		$severity = is_string( $tracked[ $option ] ) && in_array( $tracked[ $option ], EventPayload::SEVERITIES, true ) ? $tracked[ $option ] : 'info';
 		// Making new accounts administrators by default is a privilege escalation.
 		if ( 'default_role' === $option && 'administrator' === $value ) {
 			$severity = 'critical';

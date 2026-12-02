@@ -158,4 +158,24 @@ final class ConfigTest extends TestCase {
 
 		self::assertSame( 0.5, Config::load()->vitals_sample_rate() );
 	}
+
+	public function test_plain_http_api_url_is_rejected_outside_local_hosts(): void {
+		Functions\when( 'wp_get_environment_type' )->justReturn( 'production' );
+
+		$config = Config::from_array( [ 'api_url' => 'http://logger.example.com', 'api_key' => self::KEY ] );
+
+		self::assertFalse( $config->is_active() );
+		self::assertStringContainsString( 'https://', implode( ' ', $config->errors() ) );
+		self::assertTrue( Config::from_array( [ 'api_url' => 'https://logger.example.com', 'api_key' => self::KEY ] )->is_active() );
+	}
+
+	public function test_plain_http_is_allowed_for_local_hosts_and_dev_environments(): void {
+		Functions\when( 'wp_get_environment_type' )->justReturn( 'production' );
+		foreach ( [ 'http://localhost:8787', 'http://127.0.0.1:8787', 'http://[::1]:8787', 'http://logger.test', 'http://api.local' ] as $url ) {
+			self::assertTrue( Config::from_array( [ 'api_url' => $url, 'api_key' => self::KEY ] )->is_active(), $url );
+		}
+
+		Functions\when( 'wp_get_environment_type' )->justReturn( 'development' );
+		self::assertTrue( Config::from_array( [ 'api_url' => 'http://logger.example.com', 'api_key' => self::KEY ] )->is_active() );
+	}
 }

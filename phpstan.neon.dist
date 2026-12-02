@@ -5,6 +5,9 @@ parameters:
     level: 7
     paths:
         - src
+        - views
+        - netivo-action-logger-mu.php
+        - netivo-action-logger-mu-loader.php
     bootstrapFiles:
         - phpstan-bootstrap.php
     phpVersion:

@@ -62,7 +62,7 @@ final class Config {
 	/**
 	 * `owner/repo` the self-updater checks for new releases (legacy fallback).
 	 */
-	public const DEFAULT_UPDATE_REPO = 'netivo/wp-action-logger-plugin';
+	public const DEFAULT_UPDATE_REPO = '';
 
 	/**
 	 * Keys the `netivo_action_logger_mu_config` filter may supply. Deliberately
@@ -479,6 +479,8 @@ final class Config {
 			$errors[] = 'API URL is not configured (NETIVO_ACTION_LOGGER_MU_API_URL).';
 		} elseif ( ! self::is_valid_url( $this->api_url ) ) {
 			$errors[] = 'API URL must be an absolute http(s) URL.';
+		} elseif ( ! self::is_secure_enough( $this->api_url ) ) {
+			$errors[] = 'API URL must use https:// (http:// is accepted only for localhost, 127.0.0.1, ::1, *.test, *.local or a local/development environment).';
 		}
 
 		if ( '' === $this->api_key ) {
@@ -510,6 +512,29 @@ final class Config {
 		}
 
 		return substr( $this->api_key, 0, 12 ) . '…' . substr( $this->api_key, -4 );
+	}
+
+	/**
+	 * Whether the URL may carry the Bearer token: https always, plain http only
+	 * for loopback/dev hosts or a local/development WordPress environment.
+	 *
+	 * @param string $url Valid absolute http(s) URL.
+	 *
+	 * @return bool
+	 */
+	private static function is_secure_enough( string $url ): bool {
+		if ( 'https' === strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) ) ) {
+			return true;
+		}
+
+		$host = strtolower( trim( (string) wp_parse_url( $url, PHP_URL_HOST ), '[]' ) );
+		if ( in_array( $host, [ 'localhost', '127.0.0.1', '::1' ], true ) || str_ends_with( $host, '.test' ) || str_ends_with( $host, '.local' ) ) {
+			return true;
+		}
+
+		$environment = function_exists( 'wp_get_environment_type' ) ? wp_get_environment_type() : 'production';
+
+		return in_array( $environment, [ 'local', 'development' ], true );
 	}
 
 	/**
