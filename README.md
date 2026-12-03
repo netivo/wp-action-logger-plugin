@@ -189,7 +189,8 @@ exactly (loader file + plugin directory).
 | Filter | Purpose |
 |---|---|
 | `netivo_action_logger_mu_config` | Lowest-priority configuration values |
-| `netivo_action_logger_mu_ignored_post_types` | Post types the content listener skips |
+| `netivo_action_logger_mu_tracked_post_types` | Post types the content listener logs (default: types with an admin UI or a public front end) |
+| `netivo_action_logger_mu_ignored_post_types` | Post types the content listener skips, even when tracked |
 | `netivo_action_logger_mu_tracked_options` | Options (name => severity) the settings listener logs |
 | `netivo_action_logger_mu_allowed_domains` | Email domains allowed to see this module's admin UI |
 | `netivo_action_logger_mu_vitals_should_load` | Return `false` to skip the Web Vitals collector on a request |
