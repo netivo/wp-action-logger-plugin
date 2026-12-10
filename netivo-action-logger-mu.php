@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Netivo Action Logger (MU)
  * Description: Streams admin user actions to Netivo Action Logger telemetry. Read-only configuration via wp-config.php constants; see the bundled README for installation.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Netivo
  * Author URI: https://netivo.pl
  * License: Proprietary
@@ -47,6 +47,7 @@ require_once __DIR__ . '/src/Payload/ErrorPayload.php';
 require_once __DIR__ . '/src/Transport/EventSink.php';
 require_once __DIR__ . '/src/Transport/ErrorSink.php';
 require_once __DIR__ . '/src/Transport/DeliveryResult.php';
+require_once __DIR__ . '/src/Transport/RequestFinisher.php';
 require_once __DIR__ . '/src/Transport/Status.php';
 require_once __DIR__ . '/src/Transport/Queue.php';
 require_once __DIR__ . '/src/Transport/ErrorQueue.php';
