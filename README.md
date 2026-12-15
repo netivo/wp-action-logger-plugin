@@ -77,6 +77,11 @@ define( 'NETIVO_ACTION_LOGGER_MU_API_KEY', 'nt_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | `vitals_enabled` | `NETIVO_ACTION_LOGGER_MU_VITALS_ENABLED` | `true` | Load the Web Vitals collector on front-end pages |
 | `vitals_sample_rate` | `NETIVO_ACTION_LOGGER_MU_VITALS_SAMPLE_RATE` | — | 0–1; overrides the dashboard sample rate (default 100 %) |
 | `vitals_exclude_capability` | `NETIVO_ACTION_LOGGER_MU_VITALS_EXCLUDE_CAPABILITY` | `manage_options` | Logged-in users with this capability are not measured (customers are); `none` measures everyone |
+| `file_integrity_enabled` | `NETIVO_ACTION_LOGGER_MU_FILE_INTEGRITY_ENABLED` | `false` | Opt-in daily WP-Cron SHA-256 baseline monitor for critical files |
+| `mail_tracking` | `NETIVO_ACTION_LOGGER_MU_MAIL_TRACKING` | `true` | Log `wp_mail_failed` errors (domains + redacted error metadata only) |
+| `http_failures_enabled` | `NETIVO_ACTION_LOGGER_MU_HTTP_FAILURES_ENABLED` | `false` | Opt-in logger for external HTTP API 5xx / 429 / transport failures |
+| `slow_request_ms` | `NETIVO_ACTION_LOGGER_MU_SLOW_REQUEST_MS` | `0` | Opt-in threshold (ms) for `Performance\SlowRequestMonitor` (`0` = disabled) |
+| `slow_request_sample_rate` | `NETIVO_ACTION_LOGGER_MU_SLOW_REQUEST_SAMPLE_RATE` | `1.0` | Fraction (`0`–`1`) of slow requests sampled when `slow_request_ms > 0` |
 
 Priority, highest first: constants, then the `netivo_action_logger_mu_config`
 filter (lowest priority; useful for setting defaults from another mu-plugin).
@@ -204,6 +209,9 @@ exactly (loader file + plugin directory).
 | `netivo_action_logger_mu_tracked_options` | Options (name => severity) the settings listener logs |
 | `netivo_action_logger_mu_allowed_domains` | Email domains allowed to see this module's admin UI |
 | `netivo_action_logger_mu_vitals_should_load` | Return `false` to skip the Web Vitals collector on a request |
+| `netivo_action_logger_mu_file_integrity_paths` | Customize file paths hashed by `Security\FileIntegrityMonitor` |
+| `netivo_action_logger_mu_mail_failed_severity` | Customize severity assigned to `mail_send_failed` events |
+| `netivo_action_logger_mu_ignored_http_hosts` | Hostnames excluded from `HttpFailureListener` logging |
 
 ## Development
 ```bash

@@ -1,0 +1,85 @@
+<?php
+
+declare( strict_types=1 );
+
+namespace Netivo\ActionLoggerMU\Tests\Performance;
+
+use Brain\Monkey\Functions;
+use Netivo\ActionLoggerMU\Config;
+use Netivo\ActionLoggerMU\Performance\SlowRequestMonitor;
+use Netivo\ActionLoggerMU\Tests\TestCase;
+use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Transport\DeliveryResult;
+
+final class SlowRequestMonitorTest extends TestCase {
+	/** @var array<string, mixed> */
+	private array $transients = [];
+	/** @var array<string, mixed> */
+	private array $server;
+
+	protected function setUp(): void {
+		parent::setUp();
+		if ( ! defined( 'MINUTE_IN_SECONDS' ) ) {
+			define( 'MINUTE_IN_SECONDS', 60 );
+		}
+		$this->server     = $_SERVER;
+		$this->transients = [];
+
+		Functions\when( 'wp_doing_cron' )->justReturn( true );
+		Functions\when( 'wp_doing_ajax' )->justReturn( false );
+		Functions\when( 'is_admin' )->justReturn( false );
+		Functions\when( 'wp_unslash' )->returnArg();
+		Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
+		Functions\when( 'get_num_queries' )->justReturn( 47 );
+		Functions\when( 'get_transient' )->alias(
+			fn ( string $key ): mixed => $this->transients[ $key ] ?? false
+		);
+		Functions\when( 'set_transient' )->alias(
+			function ( string $key, mixed $value, int $expiration = 0 ): bool {
+				unset( $expiration );
+				$this->transients[ $key ] = $value;
+
+				return true;
+			}
+		);
+	}
+
+	protected function tearDown(): void {
+		$_SERVER = $this->server;
+		parent::tearDown();
+	}
+
+	public function test_skips_fast_requests_and_records_slow_request_with_stripped_query_string(): void {
+		$_SERVER['REQUEST_TIME_FLOAT'] = 1000.0;
+		$_SERVER['REQUEST_URI']        = '/checkout/?wc-ajax=update_order_review&token=secret';
+		$_SERVER['REQUEST_METHOD']     = 'POST';
+
+		$config = Config::from_array( [ 'slow_request_ms' => 1500 ] );
+		$client = $this->createMock( Client::class );
+		$client->expects( self::once() )
+			->method( 'send_slow_requests' )
+			->with(
+				self::callback(
+					static function ( array $batch ): bool {
+						return 1 === count( $batch )
+							&& '/checkout/' === $batch[0]['url_path']
+							&& 'POST' === $batch[0]['http_method']
+							&& 2100 === $batch[0]['elapsed_ms']
+							&& 47 === $batch[0]['db_queries'];
+					}
+				)
+			)
+			->willReturn( new DeliveryResult( DeliveryResult::DELIVERED ) );
+
+		$monitor = new SlowRequestMonitor( $config, $client );
+
+		self::assertNull( $monitor->record( 1000.5 ) );
+
+		$sample = $monitor->record( 1002.1 );
+		self::assertNotNull( $sample );
+		self::assertSame( '/checkout/', $sample['url_path'] );
+
+		$this->transients[ SlowRequestMonitor::RATE_CAP_TRANSIENT ] = SlowRequestMonitor::RATE_CAP_PER_MINUTE;
+		self::assertNull( $monitor->record( 1003.0 ) );
+	}
+}

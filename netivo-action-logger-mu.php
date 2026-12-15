@@ -63,6 +63,11 @@ require_once __DIR__ . '/src/Listeners/SettingsListener.php';
 require_once __DIR__ . '/src/Listeners/SystemListener.php';
 require_once __DIR__ . '/src/Listeners/UserListener.php';
 require_once __DIR__ . '/src/Listeners/WooCommerceListener.php';
+require_once __DIR__ . '/src/Listeners/MailListener.php';
+require_once __DIR__ . '/src/Listeners/HttpFailureListener.php';
+require_once __DIR__ . '/src/Security/FileIntegrityMonitor.php';
+require_once __DIR__ . '/src/Health/CronMonitor.php';
+require_once __DIR__ . '/src/Performance/SlowRequestMonitor.php';
 
 require_once __DIR__ . '/src/ErrorLog/FileScanner.php';
 require_once __DIR__ . '/src/ErrorLog/FileTailer.php';

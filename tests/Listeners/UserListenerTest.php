@@ -1,0 +1,89 @@
+<?php
+
+declare( strict_types=1 );
+
+namespace Netivo\ActionLoggerMU\Tests\Listeners;
+
+use Brain\Monkey\Functions;
+use Netivo\ActionLoggerMU\Listeners\UserListener;
+use WP_User;
+
+final class UserListenerTest extends ListenerTestCase {
+	protected function setUp(): void {
+		parent::setUp();
+		$this->listen( UserListener::class );
+	}
+
+	/**
+	 * @param array<string, mixed> $data
+	 */
+	private static function user( array $data = [] ): WP_User {
+		return new WP_User(
+			$data + [
+				'ID'           => 12,
+				'user_login'   => 'anna',
+				'user_email'   => 'anna@example.com',
+				'display_name' => 'Anna',
+				'user_pass'    => '$wp$hash-1',
+				'roles'        => [ 'editor' ],
+			]
+		);
+	}
+
+	public function test_logs_account_creation_with_roles(): void {
+		Functions\when( 'get_userdata' )->justReturn( self::user( [ 'roles' => [ 'customer' ] ] ) );
+
+		$this->fire( 'user_register', 12 );
+
+		$event = $this->last();
+		self::assertSame( 'user_created', $event['action'] );
+		self::assertSame( [ 'type' => 'user', 'id' => 12, 'title' => 'anna' ], $event['entity'] );
+		self::assertSame( [ 'customer' ], $event['metadata']['roles'] );
+		self::assertSame( 1, $event['actor']['id'] );
+		self::assertSame( 'info', $event['severity'] );
+	}
+
+	public function test_privilege_escalation_is_critical(): void {
+		Functions\when( 'get_userdata' )->justReturn( self::user() );
+
+		$this->fire( 'set_user_role', 12, 'administrator', [ 'subscriber' ] );
+
+		$event = $this->last();
+		self::assertSame( 'user_role_changed', $event['action'] );
+		self::assertSame( 'critical', $event['severity'] );
+		self::assertSame( [ 'roles' => [ 'old' => [ 'subscriber' ], 'new' => [ 'administrator' ] ] ], $event['changes'] );
+	}
+
+	public function test_direct_capability_and_user_level_meta_changes_are_critical(): void {
+		Functions\when( 'get_userdata' )->justReturn( self::user() );
+
+		$this->fire( 'added_user_meta', 1, 12, 'wp_capabilities', [ 'administrator' => true ] );
+		$this->fire( 'updated_user_meta', 2, 12, 'wp_user_level', 10 );
+		$this->fire( 'deleted_user_meta', [ 3 ], 12, 'wp_2_capabilities', null );
+		$this->fire( 'updated_user_meta', 4, 12, 'nickname', 'anna' );
+
+		self::assertCount( 3, $this->sink->events );
+		self::assertSame( 'user_capabilities_modified', $this->sink->events[0]->action() );
+		self::assertSame( 'critical', $this->sink->events[0]->severity() );
+		self::assertSame( 'wp_capabilities', $this->sink->events[0]->metadata()['meta_key'] );
+		self::assertSame( 'added', $this->sink->events[0]->metadata()['operation'] );
+		self::assertSame( [ 'administrator' ], $this->sink->events[0]->metadata()['value'] );
+
+		self::assertSame( 'wp_user_level', $this->sink->events[1]->metadata()['meta_key'] );
+		self::assertSame( '10', $this->sink->events[1]->metadata()['value'] );
+
+		self::assertSame( 'deleted', $this->sink->events[2]->metadata()['operation'] );
+	}
+
+	public function test_capability_meta_change_is_skipped_when_set_user_role_or_register_already_handled_user(): void {
+		Functions\when( 'get_userdata' )->justReturn( self::user() );
+
+		$this->fire( 'set_user_role', 12, 'administrator', [ 'subscriber' ] );
+		$this->fire( 'updated_user_meta', 5, 12, 'wp_capabilities', [ 'administrator' => true ] );
+
+		$this->fire( 'user_register', 19 );
+		$this->fire( 'added_user_meta', 6, 19, 'wp_capabilities', [ 'subscriber' => true ] );
+
+		self::assertSame( [ 'user_role_changed', 'user_created' ], $this->sink->actions() );
+	}
+}

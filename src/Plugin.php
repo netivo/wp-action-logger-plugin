@@ -15,13 +15,18 @@ use Netivo\ActionLoggerMU\ErrorLog\FileScanner;
 use Netivo\ActionLoggerMU\ErrorLog\FileTailer;
 use Netivo\ActionLoggerMU\ErrorLog\LogParser;
 use Netivo\ActionLoggerMU\ErrorLog\RuntimeInterceptor;
+use Netivo\ActionLoggerMU\Health\CronMonitor;
 use Netivo\ActionLoggerMU\Listeners\AbstractListener;
 use Netivo\ActionLoggerMU\Listeners\AuthListener;
 use Netivo\ActionLoggerMU\Listeners\ContentListener;
+use Netivo\ActionLoggerMU\Listeners\HttpFailureListener;
+use Netivo\ActionLoggerMU\Listeners\MailListener;
 use Netivo\ActionLoggerMU\Listeners\SettingsListener;
 use Netivo\ActionLoggerMU\Listeners\SystemListener;
 use Netivo\ActionLoggerMU\Listeners\UserListener;
 use Netivo\ActionLoggerMU\Listeners\WooCommerceListener;
+use Netivo\ActionLoggerMU\Performance\SlowRequestMonitor;
+use Netivo\ActionLoggerMU\Security\FileIntegrityMonitor;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\Dispatcher;
 use Netivo\ActionLoggerMU\Transport\ErrorDispatcher;
@@ -146,6 +151,13 @@ class Plugin {
 	private ?VitalsRemoteConfig $vitals_remote = null;
 
 	/**
+	 * Front-end Web Vitals collector when enabled.
+	 *
+	 * @var VitalsCollector|null
+	 */
+	private ?VitalsCollector $vitals_collector = null;
+
+	/**
 	 * Self-updater instance shared by admin and remote updates.
 	 *
 	 * @var Updater|null
@@ -158,6 +170,13 @@ class Plugin {
 	 * @var RemoteUpdater|null
 	 */
 	private ?RemoteUpdater $remote_updater = null;
+
+	/**
+	 * Opt-in daily file integrity monitor.
+	 *
+	 * @var FileIntegrityMonitor|null
+	 */
+	private ?FileIntegrityMonitor $file_integrity = null;
 
 	/**
 	 * Plugin constructor.
@@ -220,6 +239,7 @@ class Plugin {
 				$this->error_worker->unschedule();
 				$this->error_collector->unschedule();
 				$this->remote_updater->unschedule();
+				wp_clear_scheduled_hook( FileIntegrityMonitor::HOOK );
 				$this->boot_vitals( $config );
 				$this->boot_admin();
 
@@ -230,6 +250,7 @@ class Plugin {
 			$this->error_worker->schedule();
 			$this->error_collector->schedule();
 			$this->remote_updater->schedule();
+			$this->worker->after_run( [ new CronMonitor( $this->client ), 'run' ] );
 
 			$this->dispatcher       = new Dispatcher( $config, $this->queue, $this->client, $this->status );
 			$this->error_dispatcher = new ErrorDispatcher( $config, $this->error_queue, $this->client, $this->status );
@@ -238,12 +259,21 @@ class Plugin {
 				$listener->register();
 			}
 
+			$this->file_integrity = new FileIntegrityMonitor( $this->dispatcher );
+			$this->file_integrity->register();
+			if ( $config->file_integrity_enabled() ) {
+				$this->file_integrity->schedule();
+			} elseif ( false !== wp_next_scheduled( FileIntegrityMonitor::HOOK ) ) {
+				$this->file_integrity->unschedule();
+			}
+
 			( new RuntimeInterceptor(
 				$this->error_dispatcher,
 				[ [ $this->error_dispatcher, 'flush_to_queue' ], [ $this->dispatcher, 'flush_to_queue' ] ]
 			) )->register();
 
 			$this->boot_vitals( $config );
+			( new SlowRequestMonitor( $config, $this->client, $this->vitals_collector ) )->register();
 			$this->boot_admin();
 		} catch ( Throwable $e ) {
 			// The host site must never break because of audit logging.
@@ -271,6 +301,12 @@ class Plugin {
 		// By plugins_loaded, WooCommerce (a regular plugin) is detectable here.
 		if ( class_exists( 'WooCommerce' ) ) {
 			$listeners[] = new WooCommerceListener( $sink, $config );
+		}
+		if ( $config->mail_tracking_enabled() ) {
+			$listeners[] = new MailListener( $sink, $config );
+		}
+		if ( $config->http_failures_enabled() ) {
+			$listeners[] = new HttpFailureListener( $sink, $config );
 		}
 
 		return $listeners;
@@ -315,7 +351,8 @@ class Plugin {
 			}
 
 			$this->vitals_remote->schedule();
-			( new VitalsCollector( $config, $this->vitals_remote, $this->vitals_script_url() ) )->register();
+			$this->vitals_collector = new VitalsCollector( $config, $this->vitals_remote, $this->vitals_script_url() );
+			$this->vitals_collector->register();
 		} catch ( Throwable $e ) {
 			unset( $e );
 		}
