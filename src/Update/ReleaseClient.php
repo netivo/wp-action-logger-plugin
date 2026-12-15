@@ -160,7 +160,7 @@ class ReleaseClient {
 			'version'      => ltrim( $latest_version, 'v' ),
 			'tag'          => $tag,
 			'zip_url'      => $version_data['download_url'],
-			'html_url'     => isset( $data['homepage'] ) && is_string( $data['homepage'] ) ? $data['homepage'] : '',
+			'html_url'     => self::manifest_release_url( $data, $version_data, $tag ),
 			'checksum_url' => $checksum_url,
 			'sha256'       => $sha256,
 			'signature'    => isset( $version_data['signature'] ) && is_string( $version_data['signature'] ) ? trim( $version_data['signature'] ) : null,
@@ -291,5 +291,56 @@ class ReleaseClient {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Resolves the release notes URL for a manifest entry, preferring explicit
+	 * release URLs, the repository's GitHub release tag URL, or a release URL
+	 * derived from a GitHub download asset before falling back to homepage.
+	 *
+	 * @param array<string, mixed> $data         Decoded manifest payload.
+	 * @param array<string, mixed> $version_data Version entry from the manifest.
+	 * @param string               $tag          Resolved release tag.
+	 *
+	 * @return string
+	 */
+	private static function manifest_release_url( array $data, array $version_data, string $tag ): string {
+		foreach ( [ 'release_url', 'html_url' ] as $key ) {
+			if ( isset( $version_data[ $key ] ) && is_string( $version_data[ $key ] ) ) {
+				$trimmed = trim( $version_data[ $key ] );
+				if ( '' !== $trimmed ) {
+					return $trimmed;
+				}
+			}
+		}
+
+		if ( isset( $data['repository'] ) && is_string( $data['repository'] ) ) {
+			$repo = rtrim( trim( $data['repository'] ), '/' );
+			if ( '' !== $repo && ( str_starts_with( $repo, 'https://' ) || str_starts_with( $repo, 'http://' ) ) ) {
+				if ( str_ends_with( strtolower( $repo ), '.git' ) ) {
+					$repo = rtrim( substr( $repo, 0, -4 ), '/' );
+				}
+
+				return '' !== $tag
+					? $repo . '/releases/tag/' . rawurlencode( $tag )
+					: $repo . '/releases';
+			}
+		}
+
+		if (
+			isset( $version_data['download_url'] )
+			&& is_string( $version_data['download_url'] )
+			&& 1 === preg_match( '#^(https://github\.com/[^/]+/[^/]+)/releases/download/([^/]+)/#i', trim( $version_data['download_url'] ), $matches )
+		) {
+			$resolved_tag = '' !== $tag ? $tag : $matches[2];
+
+			return $matches[1] . '/releases/tag/' . rawurlencode( $resolved_tag );
+		}
+
+		if ( isset( $data['homepage'] ) && is_string( $data['homepage'] ) ) {
+			return trim( $data['homepage'] );
+		}
+
+		return '';
 	}
 }
