@@ -178,4 +178,36 @@ final class ConfigTest extends TestCase {
 		Functions\when( 'wp_get_environment_type' )->justReturn( 'development' );
 		self::assertTrue( Config::from_array( [ 'api_url' => 'http://logger.example.com', 'api_key' => self::KEY ] )->is_active() );
 	}
+
+	public function test_remote_update_defaults_true_and_is_only_overridable_by_constant(): void {
+		$defaults = Config::from_array( [] );
+		self::assertTrue( $defaults->remote_update_enabled() );
+		self::assertSame(
+			'https://logger.example/api/v1/ingest/plugin-update',
+			Config::from_array( [ 'api_url' => 'https://logger.example' ] )->plugin_update_endpoint()
+		);
+		self::assertSame(
+			'https://logger.example/api/v1/ingest/plugin-update/report',
+			Config::from_array( [ 'api_url' => 'https://logger.example' ] )->plugin_update_report_endpoint()
+		);
+
+		Filters\expectApplied( 'netivo_action_logger_mu_config' )
+			->once()
+			->andReturnUsing(
+				static function ( array $config ): array {
+					$config['remote_update'] = false;
+
+					return $config;
+				}
+			);
+		self::assertTrue( Config::load()->remote_update_enabled() );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_remote_update_constant_disables_remote_updates(): void {
+		define( 'NETIVO_ACTION_LOGGER_MU_REMOTE_UPDATE', false );
+		$config = Config::load();
+		self::assertFalse( $config->remote_update_enabled() );
+	}
 }

@@ -73,6 +73,7 @@ define( 'NETIVO_ACTION_LOGGER_MU_API_KEY', 'nt_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | `update_slug` | `NETIVO_ACTION_LOGGER_MU_UPDATE_SLUG` | `netivo-action-logger-mu` | Plugin repository identifier slug |
 | `update_repo` | `NETIVO_ACTION_LOGGER_MU_UPDATE_REPO` | `netivo/wp-action-logger-plugin` (not used unless changed) | Opt-in fallback `owner/repo` for direct GitHub release checks; the default value is ignored |
 | `update_token` | `NETIVO_ACTION_LOGGER_MU_UPDATE_TOKEN` | — | Legacy optional GitHub token |
+| `remote_update` | `NETIVO_ACTION_LOGGER_MU_REMOTE_UPDATE` | `true` | Allow updates triggered from the Action Logger dashboard (`wp-config.php` constant only, not filterable) |
 | `vitals_enabled` | `NETIVO_ACTION_LOGGER_MU_VITALS_ENABLED` | `true` | Load the Web Vitals collector on front-end pages |
 | `vitals_sample_rate` | `NETIVO_ACTION_LOGGER_MU_VITALS_SAMPLE_RATE` | — | 0–1; overrides the dashboard sample rate (default 100 %) |
 | `vitals_exclude_capability` | `NETIVO_ACTION_LOGGER_MU_VITALS_EXCLUDE_CAPABILITY` | `manage_options` | Logged-in users with this capability are not measured (customers are); `none` measures everyone |
@@ -131,11 +132,20 @@ exactly (loader file + plugin directory).
   above) visits Plugins or the status page, the latest release is looked up
   and the result cached for 12 hours. A banner on both screens shows when a
   newer version exists.
-- **Applying** an update is never automatic. Only an explicit "Update now"
+- **Applying** an update is never automatic. Either an explicit "Update now"
   click (status page, `manage_options` + allowed-domain gated, with a
-  confirmation prompt) downloads the release zip, extracts it, and swaps it
-  in for the files currently running — backing up the previous version first
-  and rolling back if anything fails.
+  confirmation prompt) or an explicit superadmin trigger from the central Action
+  Logger dashboard (Site settings → WordPress plugin → Update plugin) downloads
+  the release zip, extracts it, and swaps it in for the files currently running —
+  backing up the previous version first and rolling back if anything fails.
+- **Dashboard remote updates (pull-verified)**: the plugin advertises support
+  via `X-Netivo-Remote-Update: 1` (unless `NETIVO_ACTION_LOGGER_MU_REMOTE_UPDATE`
+  is `false` or `DISALLOW_FILE_MODS` blocks updates). When a superadmin queues an
+  update from the panel, the plugin learns about it from the `X-Netivo-Update-Requested: 1`
+  response header, a 5-minute WP-Cron check, or an HMAC-signed wake nudge to
+  `/wp-json/netivo-action-logger-mu/v1/remote-update/wake`, pulls the command
+  from `GET /api/v1/ingest/plugin-update`, runs `Updater::apply_remote()`, and
+  posts the outcome to `POST /api/v1/ingest/plugin-update/report`.
 - **Every update attempt is logged**: whether it succeeds or fails, an audit
   event (`system` / `mu_plugin_updated` or `mu_plugin_update_failed`) is sent
   immediately, the same way the "Send test ping" button does, so the

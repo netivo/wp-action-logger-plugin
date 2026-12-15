@@ -31,6 +31,7 @@ use Netivo\ActionLoggerMU\Transport\Queue;
 use Netivo\ActionLoggerMU\Transport\QueueWorker;
 use Netivo\ActionLoggerMU\Transport\Status;
 use Netivo\ActionLoggerMU\Update\ReleaseClient;
+use Netivo\ActionLoggerMU\Update\RemoteUpdater;
 use Netivo\ActionLoggerMU\Update\Updater;
 use Netivo\ActionLoggerMU\Vitals\Collector as VitalsCollector;
 use Netivo\ActionLoggerMU\Vitals\RemoteConfig as VitalsRemoteConfig;
@@ -145,6 +146,20 @@ class Plugin {
 	private ?VitalsRemoteConfig $vitals_remote = null;
 
 	/**
+	 * Self-updater instance shared by admin and remote updates.
+	 *
+	 * @var Updater|null
+	 */
+	private ?Updater $updater = null;
+
+	/**
+	 * Remote update poller and wake handler.
+	 *
+	 * @var RemoteUpdater|null
+	 */
+	private ?RemoteUpdater $remote_updater = null;
+
+	/**
 	 * Plugin constructor.
 	 */
 	public function __construct() {
@@ -194,12 +209,17 @@ class Plugin {
 			$this->vitals_remote = new VitalsRemoteConfig( $this->client );
 			$this->vitals_remote->register();
 
+			$this->updater        = new Updater( $config, $this->client, new ReleaseClient( $config ), $this->queue );
+			$this->remote_updater = new RemoteUpdater( $config, $this->client, $this->updater );
+			$this->remote_updater->register();
+
 			$this->boot_cli();
 
 			if ( ! $config->is_active() ) {
 				$this->worker->unschedule();
 				$this->error_worker->unschedule();
 				$this->error_collector->unschedule();
+				$this->remote_updater->unschedule();
 				$this->boot_vitals( $config );
 				$this->boot_admin();
 
@@ -209,6 +229,7 @@ class Plugin {
 			$this->worker->schedule();
 			$this->error_worker->schedule();
 			$this->error_collector->schedule();
+			$this->remote_updater->schedule();
 
 			$this->dispatcher       = new Dispatcher( $config, $this->queue, $this->client, $this->status );
 			$this->error_dispatcher = new ErrorDispatcher( $config, $this->error_queue, $this->client, $this->status );
@@ -321,7 +342,7 @@ class Plugin {
 			return;
 		}
 
-		$updater = new Updater( $this->config, $this->client, new ReleaseClient( $this->config ), $this->queue );
+		$updater = $this->updater ?? new Updater( $this->config, $this->client, new ReleaseClient( $this->config ), $this->queue );
 
 		new Admin( $this->config, $this->queue, $this->status, $this->client, $this->worker, $updater, $this->vitals_remote );
 	}

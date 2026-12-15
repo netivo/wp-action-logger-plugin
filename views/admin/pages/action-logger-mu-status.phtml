@@ -23,6 +23,8 @@
  * @var bool                      $can_send
  * @var bool                      $update_available
  * @var bool                      $can_apply_update
+ * @var bool                      $remote_update_enabled
+ * @var bool                      $can_apply_remote_update
  * @var string|null               $latest_version
  * @var int                       $update_checked_at
  * @var array{local_enabled: bool, enabled: bool, key_prefix: string, sample_rate: float, local_sample_rate: float|null, exclude_capability: string, fetched_at: int, last_error: string, next_refresh: int|false}|null $vitals
@@ -184,6 +186,21 @@ $nt_al_mu_format = static function ( ?int $timestamp ): string {
 			</td>
 		</tr>
 	<?php endif; ?>
+	<tr>
+		<th scope="row"><?php esc_html_e( 'Remote updates', 'netivo' ); ?></th>
+		<td>
+			<?php if ( $can_apply_remote_update ) : ?>
+				<strong><?php esc_html_e( 'Enabled', 'netivo' ); ?></strong>
+				<p class="description"><?php esc_html_e( 'Updates can be triggered from the Netivo Action Logger dashboard.', 'netivo' ); ?></p>
+			<?php elseif ( ! $remote_update_enabled ) : ?>
+				<strong><?php esc_html_e( 'Disabled in wp-config.php', 'netivo' ); ?></strong>
+				<p class="description"><code>NETIVO_ACTION_LOGGER_MU_REMOTE_UPDATE</code> <?php esc_html_e( 'is set to false.', 'netivo' ); ?></p>
+			<?php else : ?>
+				<strong><?php esc_html_e( 'Unavailable', 'netivo' ); ?></strong>
+				<p class="description"><?php esc_html_e( 'File modifications are disallowed or the module is inactive.', 'netivo' ); ?></p>
+			<?php endif; ?>
+		</td>
+	</tr>
 	<tr>
 		<th scope="row"><?php esc_html_e( 'Module version', 'netivo' ); ?></th>
 		<td>

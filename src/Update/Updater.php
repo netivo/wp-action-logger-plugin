@@ -70,6 +70,16 @@ class Updater {
 	private const ALLOWED_HOSTS = [ 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com' ];
 
 	/**
+	 * Non-autoloaded option preventing concurrent admin and remote updates.
+	 */
+	private const UPDATE_LOCK = 'nt_mu_action_logger_update_lock';
+
+	/**
+	 * Seconds before an abandoned update lock is treated as stale.
+	 */
+	private const LOCK_TTL = 120;
+
+	/**
 	 * Updater constructor.
 	 *
 	 * @param Config        $config   Module configuration.
@@ -106,6 +116,23 @@ class Updater {
 		}
 
 		return Guard::current_user_is_listed();
+	}
+
+	/**
+	 * Whether dashboard-triggered remote updates are allowed on this site.
+	 *
+	 * @return bool
+	 */
+	public function can_apply_remote(): bool {
+		if ( ! $this->config->is_active() || ! $this->config->remote_update_enabled() ) {
+			return false;
+		}
+
+		if ( function_exists( 'wp_is_file_mod_allowed' ) && ! wp_is_file_mod_allowed( 'netivo_action_logger_mu_update' ) ) {
+			return false;
+		}
+
+		return true;
 	}
 
 	/**
@@ -171,53 +198,139 @@ class Updater {
 			return $this->finish( false, Plugin::VERSION, '', 'You are not allowed to update this plugin.' );
 		}
 
-		$check   = $this->check( true );
-		$release = $check['release'];
+		return $this->execute_apply();
+	}
 
-		if ( null === $release || ! $check['update_available'] ) {
-			return $this->finish( false, Plugin::VERSION, (string) ( $check['latest_version'] ?? '' ), 'No newer release is available.' );
+	/**
+	 * Applies an update requested remotely from the Action Logger dashboard.
+	 * Never throws; reports its outcome as an audit event.
+	 *
+	 * @param string $requested_by Dashboard user email that triggered the update.
+	 *
+	 * @return array{success: bool, old_version: string, new_version: string, error: string}
+	 */
+	public function apply_remote( string $requested_by = '' ): array {
+		$requested_by = trim( $requested_by );
+		$actor        = new Actor(
+			null,
+			'netivo-panel',
+			'' !== $requested_by ? $requested_by : null,
+			'' !== $requested_by ? $requested_by : 'Dashboard (Remote Update)'
+		);
+		$metadata     = array_filter(
+			[
+				'trigger'      => 'remote_panel',
+				'requested_by' => $requested_by,
+			]
+		);
+
+		if ( ! $this->can_apply_remote() ) {
+			return $this->finish( false, Plugin::VERSION, '', 'Remote updates are not allowed on this site.', $actor, $metadata );
+		}
+
+		return $this->execute_apply( $actor, $metadata );
+	}
+
+	/**
+	 * Shared update installation flow under a concurrency lock.
+	 *
+	 * @param Actor|null           $actor_override Actor override for non-interactive runs.
+	 * @param array<string, mixed> $extra_metadata Extra audit event metadata.
+	 *
+	 * @return array{success: bool, old_version: string, new_version: string, error: string}
+	 */
+	private function execute_apply( ?Actor $actor_override = null, array $extra_metadata = [] ): array {
+		if ( ! $this->acquire_lock() ) {
+			return $this->finish( false, Plugin::VERSION, '', 'Another update is already in progress.', $actor_override, $extra_metadata );
 		}
 
 		try {
-			$this->assert_requirements( $release );
-			$this->assert_trusted_urls( $release );
-			$this->assert_has_checksum( $release );
-			$zip = $this->download( $release['zip_url'] );
-		} catch ( Throwable $e ) {
-			return $this->finish( false, Plugin::VERSION, $release['version'], $e->getMessage() );
-		}
+			$check   = $this->check( true );
+			$release = $check['release'];
 
-		try {
-			$this->verify_checksum( $zip, $release['checksum_url'] ?? null, $release['sha256'] ?? null );
-			$this->verify_signature( $zip, $release['signature'] ?? null, $release['signature_url'] ?? null );
-		} catch ( Throwable $e ) {
+			if ( null === $release || ! $check['update_available'] ) {
+				return $this->finish( false, Plugin::VERSION, (string) ( $check['latest_version'] ?? '' ), 'No newer release is available.', $actor_override, $extra_metadata );
+			}
+
+			try {
+				$this->assert_requirements( $release );
+				$this->assert_trusted_urls( $release );
+				$this->assert_has_checksum( $release );
+				$zip = $this->download( $release['zip_url'] );
+			} catch ( Throwable $e ) {
+				return $this->finish( false, Plugin::VERSION, $release['version'], $e->getMessage(), $actor_override, $extra_metadata );
+			}
+
+			try {
+				$this->verify_checksum( $zip, $release['checksum_url'] ?? null, $release['sha256'] ?? null );
+				$this->verify_signature( $zip, $release['signature'] ?? null, $release['signature_url'] ?? null );
+			} catch ( Throwable $e ) {
+				wp_delete_file( $zip );
+
+				return $this->finish( false, Plugin::VERSION, $release['version'], $e->getMessage(), $actor_override, $extra_metadata );
+			}
+
+			try {
+				$extracted = $this->extract( $zip );
+			} catch ( Throwable $e ) {
+				wp_delete_file( $zip );
+
+				return $this->finish( false, Plugin::VERSION, $release['version'], $e->getMessage(), $actor_override, $extra_metadata );
+			}
+
 			wp_delete_file( $zip );
 
-			return $this->finish( false, Plugin::VERSION, $release['version'], $e->getMessage() );
-		}
+			try {
+				$this->swap( $extracted );
+			} catch ( Throwable $e ) {
+				$this->remove_directory( $extracted );
 
-		try {
-			$extracted = $this->extract( $zip );
-		} catch ( Throwable $e ) {
-			wp_delete_file( $zip );
+				return $this->finish( false, Plugin::VERSION, $release['version'], $e->getMessage(), $actor_override, $extra_metadata );
+			}
 
-			return $this->finish( false, Plugin::VERSION, $release['version'], $e->getMessage() );
-		}
-
-		wp_delete_file( $zip );
-
-		try {
-			$this->swap( $extracted );
-		} catch ( Throwable $e ) {
 			$this->remove_directory( $extracted );
+			delete_transient( self::CHECK_TRANSIENT );
 
-			return $this->finish( false, Plugin::VERSION, $release['version'], $e->getMessage() );
+			return $this->finish( true, Plugin::VERSION, $release['version'], '', $actor_override, $extra_metadata );
+		} finally {
+			$this->release_lock();
+		}
+	}
+
+	/**
+	 * Acquires the update lock option to prevent concurrent swaps.
+	 *
+	 * @return bool
+	 */
+	private function acquire_lock(): bool {
+		if ( ! function_exists( 'add_option' ) ) {
+			return true;
 		}
 
-		$this->remove_directory( $extracted );
-		delete_transient( self::CHECK_TRANSIENT );
+		$now = time();
+		if ( add_option( self::UPDATE_LOCK, $now, '', false ) ) {
+			return true;
+		}
 
-		return $this->finish( true, Plugin::VERSION, $release['version'], '' );
+		$started = (int) get_option( self::UPDATE_LOCK, 0 );
+		if ( $now - $started <= self::LOCK_TTL ) {
+			return false;
+		}
+
+		delete_option( self::UPDATE_LOCK );
+
+		return (bool) add_option( self::UPDATE_LOCK, $now, '', false );
+	}
+
+	/**
+	 * Releases the update lock option.
+	 *
+	 * @return void
+	 */
+	private function release_lock(): void {
+		if ( function_exists( 'delete_option' ) ) {
+			delete_option( self::UPDATE_LOCK );
+		}
 	}
 
 	/**
@@ -584,19 +697,29 @@ class Updater {
 	 * Reports an apply() outcome as an audit event, sent immediately so the
 	 * triggering admin sees right away whether it reached the API.
 	 *
-	 * @param bool   $success     Whether the update succeeded.
-	 * @param string $old_version Version before the attempt.
-	 * @param string $new_version Version the attempt targeted.
-	 * @param string $error       Failure reason, empty on success.
+	 * @param bool                 $success        Whether the update succeeded.
+	 * @param string               $old_version    Version before the attempt.
+	 * @param string               $new_version    Version the attempt targeted.
+	 * @param string               $error          Failure reason, empty on success.
+	 * @param Actor|null           $actor_override Optional actor override for remote updates.
+	 * @param array<string, mixed> $extra_metadata Optional metadata merged into the audit event.
 	 *
 	 * @return array{success: bool, old_version: string, new_version: string, error: string}
 	 */
-	private function finish( bool $success, string $old_version, string $new_version, string $error ): array {
+	private function finish(
+		bool $success,
+		string $old_version,
+		string $new_version,
+		string $error,
+		?Actor $actor_override = null,
+		array $extra_metadata = []
+	): array {
 		try {
-			$event = EventPayload::create(
+			$metadata = array_merge( $extra_metadata, array_filter( [ 'error' => $error ] ) );
+			$event    = EventPayload::create(
 				'system',
 				$success ? 'mu_plugin_updated' : 'mu_plugin_update_failed',
-				Actor::current( $this->config->trusted_proxies() ),
+				$actor_override ?? Actor::current( $this->config->trusted_proxies() ),
 				[
 					'type'  => 'plugin',
 					'title' => 'Netivo Action Logger (MU)',
@@ -608,7 +731,7 @@ class Updater {
 						'new' => '' === $new_version ? null : $new_version,
 					],
 				],
-				array_filter( [ 'error' => $error ] ),
+				$metadata,
 				$success ? 'warning' : 'critical'
 			);
 

@@ -1,0 +1,272 @@
+<?php
+/**
+ * Created by Netivo for action-logger-mu
+ *
+ * @package Netivo\ActionLoggerMU
+ */
+
+namespace Netivo\ActionLoggerMU\Update;
+
+use Netivo\ActionLoggerMU\Config;
+use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Transport\QueueWorker;
+use Netivo\ActionLoggerMU\Transport\RequestFinisher;
+use Throwable;
+use WP_REST_Request;
+use WP_REST_Response;
+
+if ( ! defined( 'ABSPATH' ) ) {
+	header( 'HTTP/1.0 403 Forbidden' );
+	exit;
+}
+
+/**
+ * Class RemoteUpdater
+ *
+ * Handles dashboard-triggered remote updates via a pull-verified flow:
+ * 1. Polls GET /api/v1/ingest/plugin-update on a WP-Cron schedule, or immediately
+ *    when any API response carries `X-Netivo-Update-Requested: 1` or when the
+ *    API sends a signed wake nudge to `/wp-json/netivo-action-logger-mu/v1/remote-update/wake`.
+ * 2. Executes Updater::apply_remote() and reports the outcome back to the API.
+ */
+class RemoteUpdater {
+
+	/**
+	 * WP-Cron hook polling for and applying remote update requests.
+	 */
+	public const HOOK = 'nt_mu_action_logger_remote_update';
+
+	/**
+	 * Transient enforcing a short cooldown on incoming wake requests.
+	 */
+	public const WAKE_LOCK_TRANSIENT = 'nt_mu_action_logger_wake_lock';
+
+	/**
+	 * Minimum seconds between accepted wake requests.
+	 */
+	public const WAKE_COOLDOWN = 30;
+
+	/**
+	 * REST API namespace for the wake endpoint.
+	 */
+	public const REST_NAMESPACE = 'netivo-action-logger-mu/v1';
+
+	/**
+	 * REST API route for the wake endpoint.
+	 */
+	public const REST_ROUTE = '/remote-update/wake';
+
+	/**
+	 * RemoteUpdater constructor.
+	 *
+	 * @param Config  $config  Module configuration.
+	 * @param Client  $client  Ingestion API client.
+	 * @param Updater $updater Self-updater instance.
+	 */
+	public function __construct(
+		private readonly Config $config,
+		private readonly Client $client,
+		private readonly Updater $updater
+	) {
+	}
+
+	/**
+	 * Registers cron, ingest-header signal, and REST wake hooks.
+	 *
+	 * @return void
+	 */
+	public function register(): void {
+		add_action( self::HOOK, [ $this, 'run_cron' ] );
+		add_action( 'netivo_action_logger_mu_remote_update_requested', [ $this, 'schedule_immediate' ] );
+		add_action( 'rest_api_init', [ $this, 'register_rest_route' ] );
+	}
+
+	/**
+	 * WP-Cron action callback wrapper (void return for WordPress hooks).
+	 *
+	 * @return void
+	 */
+	public function run_cron(): void {
+		$this->run();
+	}
+
+	/**
+	 * Schedules the recurring poll when remote updates are permitted.
+	 *
+	 * @return void
+	 */
+	public function schedule(): void {
+		if ( ! $this->updater->can_apply_remote() ) {
+			$this->unschedule();
+
+			return;
+		}
+
+		if ( false === wp_next_scheduled( self::HOOK ) ) {
+			wp_schedule_event( time() + MINUTE_IN_SECONDS, QueueWorker::SCHEDULE, self::HOOK );
+		}
+	}
+
+	/**
+	 * Clears the scheduled poll hook.
+	 *
+	 * @return void
+	 */
+	public function unschedule(): void {
+		wp_clear_scheduled_hook( self::HOOK );
+	}
+
+	/**
+	 * Schedules an immediate one-shot poll when the API signals a pending update.
+	 *
+	 * @return void
+	 */
+	public function schedule_immediate(): void {
+		if ( ! $this->updater->can_apply_remote() ) {
+			return;
+		}
+
+		$next = wp_next_scheduled( self::HOOK );
+		if ( false === $next || $next > time() + 60 ) {
+			wp_schedule_single_event( time(), self::HOOK );
+		}
+	}
+
+	/**
+	 * Registers the unauthenticated-by-WP, HMAC-signed REST wake endpoint.
+	 *
+	 * @return void
+	 */
+	public function register_rest_route(): void {
+		register_rest_route(
+			self::REST_NAMESPACE,
+			self::REST_ROUTE,
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'handle_wake' ],
+				'permission_callback' => [ $this, 'verify_wake_request' ],
+			]
+		);
+	}
+
+	/**
+	 * Validates the HMAC signature on an incoming wake request against SHA-256(api_key).
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 *
+	 * @return bool
+	 */
+	public function verify_wake_request( WP_REST_Request $request ): bool {
+		if ( ! $this->updater->can_apply_remote() ) {
+			return false;
+		}
+
+		$request_id = $request->get_header( 'X-Netivo-Update-Request' );
+		$signature  = $request->get_header( 'X-Netivo-Wake-Signature' );
+
+		if ( ! is_string( $request_id ) || ! is_string( $signature ) ) {
+			return false;
+		}
+
+		$request_id = trim( $request_id );
+		if ( 1 !== preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $request_id ) ) {
+			return false;
+		}
+
+		$api_key = $this->config->api_key();
+		if ( '' === $api_key ) {
+			return false;
+		}
+
+		$expected   = hash_hmac( 'sha256', $request_id, hash( 'sha256', $api_key ) );
+		$candidates = array_slice( explode( ',', $signature ), 0, 10 );
+
+		foreach ( $candidates as $candidate ) {
+			$trimmed = strtolower( trim( $candidate ) );
+			if ( '' !== $trimmed && hash_equals( $expected, $trimmed ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Handles a verified wake nudge: enforces a short cooldown, returns 202
+	 * immediately, and runs the pull-verified update on shutdown (or cron).
+	 *
+	 * @param WP_REST_Request $request Incoming REST request.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function handle_wake( WP_REST_Request $request ): WP_REST_Response {
+		unset( $request );
+
+		if ( false !== get_transient( self::WAKE_LOCK_TRANSIENT ) ) {
+			return new WP_REST_Response( [ 'accepted' => true, 'throttled' => true ], 202 );
+		}
+
+		set_transient( self::WAKE_LOCK_TRANSIENT, time(), self::WAKE_COOLDOWN );
+		$this->schedule_immediate();
+
+		add_action(
+			'shutdown',
+			function (): void {
+				if ( RequestFinisher::finish() ) {
+					$this->run();
+				} elseif ( function_exists( 'spawn_cron' ) ) {
+					spawn_cron();
+				}
+			},
+			PHP_INT_MAX
+		);
+
+		return new WP_REST_Response( [ 'accepted' => true ], 202 );
+	}
+
+	/**
+	 * Polls the central API for a queued update, applies it, and reports the result.
+	 * Never throws.
+	 *
+	 * @return bool True when an update attempt was executed and succeeded.
+	 */
+	public function run(): bool {
+		try {
+			if ( ! $this->updater->can_apply_remote() ) {
+				return false;
+			}
+
+			$response = $this->client->fetch_plugin_update_command();
+			if ( 200 !== $response['status'] || ! is_array( $response['body'] ) ) {
+				return false;
+			}
+
+			$body = $response['body'];
+			if ( empty( $body['update_requested'] ) ) {
+				return false;
+			}
+
+			$request_id = isset( $body['request_id'] ) && is_string( $body['request_id'] ) ? trim( $body['request_id'] ) : '';
+			if ( '' === $request_id ) {
+				return false;
+			}
+
+			$requested_by = isset( $body['requested_by_email'] ) && is_string( $body['requested_by_email'] ) ? $body['requested_by_email'] : '';
+
+			$result = $this->updater->apply_remote( $requested_by );
+			$this->client->report_plugin_update(
+				$request_id,
+				$result['success'],
+				$result['old_version'],
+				$result['new_version'],
+				$result['error']
+			);
+
+			return $result['success'];
+		} catch ( Throwable $e ) {
+			unset( $e );
+
+			return false;
+		}
+	}
+}

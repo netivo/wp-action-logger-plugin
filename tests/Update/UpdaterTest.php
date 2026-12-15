@@ -30,6 +30,8 @@ final class UpdaterTest extends TestCase {
 		Functions\when( 'current_user_can' )->justReturn( true );
 		Functions\when( 'is_multisite' )->justReturn( false );
 		Functions\when( 'wp_is_file_mod_allowed' )->justReturn( true );
+		Functions\when( 'add_option' )->justReturn( true );
+		Functions\when( 'delete_option' )->justReturn( true );
 		Functions\when( 'wp_parse_url' )->alias( static fn ( string $url, int $component = -1 ) => parse_url( $url, $component ) );
 		unset( $GLOBALS['wp_version'] );
 	}
@@ -497,6 +499,44 @@ final class UpdaterTest extends TestCase {
 		[ , $updater ] = $this->run_apply( [] );
 
 		self::assertTrue( $updater->extract_was_called );
+	}
+
+	public function test_can_apply_remote_checks_active_config_and_file_mods(): void {
+		$active = Config::from_array( [ 'api_url' => 'https://logger.example', 'api_key' => 'nt_live_0123456789abcdef0123456789abcdef' ] );
+		$disabled = Config::from_array( [ 'api_url' => 'https://logger.example', 'api_key' => 'nt_live_0123456789abcdef0123456789abcdef', 'remote_update' => false ] );
+		$releases = Mockery::mock( ReleaseClient::class );
+		$client   = Mockery::mock( Client::class );
+
+		self::assertTrue( ( new Updater( $active, $client, $releases ) )->can_apply_remote() );
+		self::assertFalse( ( new Updater( $disabled, $client, $releases ) )->can_apply_remote() );
+
+		Functions\when( 'wp_is_file_mod_allowed' )->justReturn( false );
+		self::assertFalse( ( new Updater( $active, $client, $releases ) )->can_apply_remote() );
+	}
+
+	public function test_apply_remote_records_dashboard_actor_and_refuses_when_locked(): void {
+		$config   = Config::from_array( [ 'api_url' => 'https://logger.example', 'api_key' => 'nt_live_0123456789abcdef0123456789abcdef' ] );
+		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
+		$releases->shouldReceive( 'latest_release' )->andReturn( null );
+
+		Functions\when( 'get_transient' )->justReturn( false );
+		Functions\when( 'set_transient' )->justReturn( true );
+		Functions\when( 'add_option' )->justReturn( false );
+		Functions\when( 'get_option' )->justReturn( time() );
+
+		$client = Mockery::mock( Client::class );
+		$client->shouldReceive( 'send' )->once()->withArgs(
+			static function ( array $events ): bool {
+				return 'admin@netivo.pl' === $events[0]['actor']['email']
+					&& 'remote_panel' === $events[0]['metadata']['trigger'];
+			}
+		)->andReturn( new DeliveryResult( DeliveryResult::DELIVERED ) );
+
+		$result = ( new Updater( $config, $client, $releases ) )->apply_remote( 'admin@netivo.pl' );
+
+		self::assertFalse( $result['success'] );
+		self::assertStringContainsString( 'already in progress', $result['error'] );
 	}
 
 	public function test_apply_refuses_a_release_requiring_a_newer_php(): void {

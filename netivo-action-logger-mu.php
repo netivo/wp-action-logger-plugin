@@ -78,6 +78,7 @@ require_once __DIR__ . '/src/Cli/VitalsCommand.php';
 
 require_once __DIR__ . '/src/Update/ReleaseClient.php';
 require_once __DIR__ . '/src/Update/Updater.php';
+require_once __DIR__ . '/src/Update/RemoteUpdater.php';
 
 require_once __DIR__ . '/src/Access/Guard.php';
 require_once __DIR__ . '/src/Admin/Page/Status.php';

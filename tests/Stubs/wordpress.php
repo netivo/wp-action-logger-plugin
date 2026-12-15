@@ -200,3 +200,44 @@ if ( ! class_exists( 'WP_Upgrader' ) ) {
 		public $new_theme_data = [];
 	}
 }
+
+if ( ! class_exists( 'WP_REST_Request' ) ) {
+	class WP_REST_Request {
+		/** @var array<string, string> */
+		private array $headers = [];
+
+		/**
+		 * @param array<string, string> $headers
+		 */
+		public function __construct( array $headers = [] ) {
+			foreach ( $headers as $name => $value ) {
+				$this->headers[ strtolower( $name ) ] = $value;
+			}
+		}
+
+		public function get_header( string $key ): ?string {
+			return $this->headers[ strtolower( $key ) ] ?? null;
+		}
+	}
+}
+
+if ( ! class_exists( 'WP_REST_Response' ) ) {
+	class WP_REST_Response {
+		/**
+		 * @param mixed $data
+		 */
+		public function __construct(
+			public mixed $data = null,
+			public int $status = 200
+		) {
+		}
+
+		public function get_status(): int {
+			return $this->status;
+		}
+
+		public function get_data(): mixed {
+			return $this->data;
+		}
+	}
+}

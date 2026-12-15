@@ -101,6 +101,7 @@ final class Config {
 		'update_slug'     => 'NETIVO_ACTION_LOGGER_MU_UPDATE_SLUG',
 		'update_repo'     => 'NETIVO_ACTION_LOGGER_MU_UPDATE_REPO',
 		'update_token'    => 'NETIVO_ACTION_LOGGER_MU_UPDATE_TOKEN',
+		'remote_update'   => 'NETIVO_ACTION_LOGGER_MU_REMOTE_UPDATE',
 		'vitals_enabled'            => 'NETIVO_ACTION_LOGGER_MU_VITALS_ENABLED',
 		'vitals_sample_rate'        => 'NETIVO_ACTION_LOGGER_MU_VITALS_SAMPLE_RATE',
 		'vitals_exclude_capability' => 'NETIVO_ACTION_LOGGER_MU_VITALS_EXCLUDE_CAPABILITY',
@@ -122,6 +123,7 @@ final class Config {
 	 * @param bool       $vitals_enabled            Whether the Web Vitals collector may load on front-end pages.
 	 * @param float|null $vitals_sample_rate        Local sample rate (0-1); null defers to the dashboard value.
 	 * @param string     $vitals_exclude_capability Capability whose logged-in holders are not measured ('' = measure everyone).
+	 * @param bool       $remote_update             Whether dashboard-triggered remote updates are permitted.
 	 */
 	public function __construct(
 		private readonly string $api_url,
@@ -136,7 +138,8 @@ final class Config {
 		private readonly string $update_slug = self::DEFAULT_UPDATE_SLUG,
 		private readonly bool $vitals_enabled = true,
 		private readonly ?float $vitals_sample_rate = null,
-		private readonly string $vitals_exclude_capability = self::DEFAULT_VITALS_EXCLUDE_CAPABILITY
+		private readonly string $vitals_exclude_capability = self::DEFAULT_VITALS_EXCLUDE_CAPABILITY,
+		private readonly bool $remote_update = true
 	) {
 	}
 
@@ -198,7 +201,8 @@ final class Config {
 			is_string( $values['update_slug'] ?? null ) ? trim( $values['update_slug'] ) : self::DEFAULT_UPDATE_SLUG,
 			self::to_bool( $values['vitals_enabled'] ?? true ),
 			self::to_rate( $values['vitals_sample_rate'] ?? null ),
-			self::to_capability( $values['vitals_exclude_capability'] ?? self::DEFAULT_VITALS_EXCLUDE_CAPABILITY )
+			self::to_capability( $values['vitals_exclude_capability'] ?? self::DEFAULT_VITALS_EXCLUDE_CAPABILITY ),
+			self::to_bool( $values['remote_update'] ?? true )
 		);
 	}
 
@@ -250,6 +254,7 @@ final class Config {
 			'update_token'    => '',
 			'update_url'      => self::DEFAULT_UPDATE_URL,
 			'update_slug'     => self::DEFAULT_UPDATE_SLUG,
+			'remote_update'   => true,
 			'vitals_enabled'            => true,
 			'vitals_sample_rate'        => null,
 			'vitals_exclude_capability' => self::DEFAULT_VITALS_EXCLUDE_CAPABILITY,
@@ -400,6 +405,15 @@ final class Config {
 	}
 
 	/**
+	 * Whether dashboard-triggered remote updates are permitted on this site.
+	 *
+	 * @return bool
+	 */
+	public function remote_update_enabled(): bool {
+		return $this->remote_update;
+	}
+
+	/**
 	 * Full URL of the ingestion endpoint.
 	 *
 	 * @return string
@@ -438,6 +452,24 @@ final class Config {
 	 */
 	public function vitals_config_endpoint(): string {
 		return $this->endpoint() . '/vitals-config';
+	}
+
+	/**
+	 * Full URL of the endpoint polled for pending remote MU plugin update commands.
+	 *
+	 * @return string
+	 */
+	public function plugin_update_endpoint(): string {
+		return $this->endpoint() . '/plugin-update';
+	}
+
+	/**
+	 * Full URL of the endpoint receiving remote MU plugin update outcomes.
+	 *
+	 * @return string
+	 */
+	public function plugin_update_report_endpoint(): string {
+		return $this->endpoint() . '/plugin-update/report';
 	}
 
 	/**

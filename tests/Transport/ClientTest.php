@@ -166,4 +166,40 @@ final class ClientTest extends TestCase {
 		self::assertSame( [ 7, 8 ], $report['failed'] );
 		self::assertSame( DeliveryResult::UNAUTHORIZED, $report['result']->status() );
 	}
+
+	public function test_sends_remote_update_header_and_fires_action_when_requested(): void {
+		Functions\when( 'wp_is_file_mod_allowed' )->justReturn( true );
+		Functions\when( 'wp_remote_retrieve_header' )->justReturn( '1' );
+		\Brain\Monkey\Actions\expectDone( 'netivo_action_logger_mu_remote_update_requested' )->once();
+
+		$this->respond( [ self::http( 202 ) ] );
+		$result = $this->client->send( [ [ 'action' => 'wp_login' ] ] );
+
+		self::assertTrue( $result->is_delivered() );
+		self::assertSame( '1', $this->requests[0]['args']['headers']['X-Netivo-Remote-Update'] );
+	}
+
+	public function test_fetches_and_reports_remote_plugin_update(): void {
+		Functions\when( 'wp_is_file_mod_allowed' )->justReturn( false );
+		Functions\when( 'wp_remote_get' )->alias(
+			function ( string $url, array $args ): array {
+				$this->requests[] = [ 'url' => $url, 'args' => $args ];
+
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => (string) json_encode( [ 'update_requested' => true, 'request_id' => 'req-1' ] ),
+				];
+			}
+		);
+		$this->respond( [ self::http( 200 ) ] );
+
+		$command = $this->client->fetch_plugin_update_command();
+		self::assertSame( 200, $command['status'] );
+		self::assertTrue( $command['body']['update_requested'] );
+		self::assertSame( '0', $this->requests[0]['args']['headers']['X-Netivo-Remote-Update'] );
+
+		$reported = $this->client->report_plugin_update( 'req-1', true, '1.1.2', '1.2.0', '' );
+		self::assertTrue( $reported );
+		self::assertSame( 'https://logger.example/api/v1/ingest/plugin-update/report', $this->requests[1]['url'] );
+	}
 }
