@@ -54,7 +54,7 @@ disabled or misconfigured it captures nothing, and the status page (for
 allowed users) explains why.
 
 ## Configuration
-Use the values from the dashboard's **Add site** dialog, in `wp-config.php`:
+Use the values from the dashboard's **Add site** dialog (also in **Site settings → Setup**, with the key as a placeholder; both offer the latest release zip for download), in `wp-config.php`:
 
 ```php
 define( 'NETIVO_ACTION_LOGGER_MU_API_URL', 'https://logger.netivo.pl' );
