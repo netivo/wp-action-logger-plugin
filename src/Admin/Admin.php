@@ -11,6 +11,7 @@ use Netivo\ActionLoggerMU\Access\Guard;
 use Netivo\ActionLoggerMU\Admin\Page\Status;
 use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Transport\CollectionRemoteConfig;
 use Netivo\ActionLoggerMU\Transport\Queue;
 use Netivo\ActionLoggerMU\Transport\QueueWorker;
 use Netivo\ActionLoggerMU\Transport\Status as DeliveryStatus;
@@ -40,11 +41,12 @@ class Admin {
 	 * @param Queue          $queue   Local fallback queue.
 	 * @param DeliveryStatus $status  Delivery status store.
 	 * @param Client         $client  Ingestion API client.
-	 * @param QueueWorker    $worker  Queue worker.
-	 * @param Updater        $updater Self-updater.
-	 * @param VitalsRemoteConfig|null $vitals Cached Web Vitals settings, when available.
+	 * @param QueueWorker                 $worker     Queue worker.
+	 * @param Updater                     $updater    Self-updater.
+	 * @param VitalsRemoteConfig|null     $vitals     Cached Web Vitals settings, when available.
+	 * @param CollectionRemoteConfig|null $collection Cached collection granularity settings, when available.
 	 */
-	public function __construct( Config $config, Queue $queue, DeliveryStatus $status, Client $client, QueueWorker $worker, Updater $updater, ?VitalsRemoteConfig $vitals = null ) {
+	public function __construct( Config $config, Queue $queue, DeliveryStatus $status, Client $client, QueueWorker $worker, Updater $updater, ?VitalsRemoteConfig $vitals = null, ?CollectionRemoteConfig $collection = null ) {
 		add_filter( 'show_advanced_plugins', [ self::class, 'hide_from_plugins_list' ], 10, 2 );
 
 		if ( ! Guard::current_user_is_privileged() ) {
@@ -60,7 +62,7 @@ class Admin {
 			}
 		);
 
-		new Status( $config, $queue, $status, $client, $worker, $updater, $vitals );
+		new Status( $config, $queue, $status, $client, $worker, $updater, $vitals, $collection );
 	}
 
 	/**

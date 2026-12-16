@@ -87,6 +87,12 @@ define( 'NETIVO_ACTION_LOGGER_MU_API_KEY', 'nt_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | `capture_db_errors` | `NETIVO_ACTION_LOGGER_MU_CAPTURE_DB_ERRORS` | `true` | Capture `$wpdb->last_error` and `$GLOBALS['EZSQL_ERROR']` database failures on `shutdown` |
 | `capture_endpoint_errors` | `NETIVO_ACTION_LOGGER_MU_CAPTURE_ENDPOINT_ERRORS` | `true` | Capture WordPress REST API (`>= 500`, `401`, `403`, `429`; `404` excluded by default) and `admin-ajax.php` failures |
 | `memory_warn_percent` | `NETIVO_ACTION_LOGGER_MU_MEMORY_WARN_PERCENT` | `80` | Peak memory warning threshold in % (`0` disables, `50`–`99`; `>= 92%` escalates to `error`) |
+| `wc_stock_changes` | `NETIVO_ACTION_LOGGER_MU_WC_STOCK_CHANGES` | *(remote)* | Override WooCommerce product stock change tracking (`all`, `manual_only`, `off`) |
+| `wc_order_status_changes` | `NETIVO_ACTION_LOGGER_MU_WC_ORDER_STATUS_CHANGES` | *(remote)* | Override WooCommerce order status transition tracking (`all`, `manual_only`, `off`) |
+| `excluded_roles` | `NETIVO_ACTION_LOGGER_MU_EXCLUDED_ROLES` | *(remote)* | Comma-separated role slugs or array excluded from routine auth/user logging (`none` clears remote rules) |
+| `excluded_contexts` | `NETIVO_ACTION_LOGGER_MU_EXCLUDED_CONTEXTS` | *(remote)* | Comma-separated contexts (`front,cron,rest,cli,ajax`) or array to ignore (`none` clears remote rules) |
+| `disabled_categories` | `NETIVO_ACTION_LOGGER_MU_DISABLED_CATEGORIES` | *(remote)* | Comma-separated categories or array to mute (`none` clears remote rules) |
+| `disabled_actions` | `NETIVO_ACTION_LOGGER_MU_DISABLED_ACTIONS` | *(remote)* | Comma-separated action slugs or array to mute (`none` clears remote rules) |
 
 Priority, highest first: constants, then the `netivo_action_logger_mu_config`
 filter (lowest priority; useful for setting defaults from another mu-plugin).
@@ -212,6 +218,7 @@ exactly (loader file + plugin directory).
 | Filter | Purpose |
 |---|---|
 | `netivo_action_logger_mu_config` | Lowest-priority configuration values |
+| `netivo_action_logger_mu_should_log_event` | `(bool $should_log, EventPayload $event, string $context)` — return `false` to skip non-protected events |
 | `netivo_action_logger_mu_tracked_post_types` | Post types the content listener logs (default: types with an admin UI or a public front end) |
 | `netivo_action_logger_mu_ignored_post_types` | Post types the content listener skips, even when tracked |
 | `netivo_action_logger_mu_tracked_options` | Options (name => severity) the settings listener logs |

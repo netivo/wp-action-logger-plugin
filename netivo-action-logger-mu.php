@@ -52,10 +52,12 @@ require_once __DIR__ . '/src/Transport/Status.php';
 require_once __DIR__ . '/src/Transport/Queue.php';
 require_once __DIR__ . '/src/Transport/ErrorQueue.php';
 require_once __DIR__ . '/src/Transport/Client.php';
+require_once __DIR__ . '/src/Transport/CollectionRemoteConfig.php';
 require_once __DIR__ . '/src/Transport/QueueWorker.php';
 require_once __DIR__ . '/src/Transport/Dispatcher.php';
 require_once __DIR__ . '/src/Transport/ErrorDispatcher.php';
 
+require_once __DIR__ . '/src/Listeners/EventFilter.php';
 require_once __DIR__ . '/src/Listeners/AbstractListener.php';
 require_once __DIR__ . '/src/Listeners/AuthListener.php';
 require_once __DIR__ . '/src/Listeners/ContentListener.php';

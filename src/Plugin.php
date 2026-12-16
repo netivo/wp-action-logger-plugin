@@ -22,6 +22,7 @@ use Netivo\ActionLoggerMU\Health\CronMonitor;
 use Netivo\ActionLoggerMU\Listeners\AbstractListener;
 use Netivo\ActionLoggerMU\Listeners\AuthListener;
 use Netivo\ActionLoggerMU\Listeners\ContentListener;
+use Netivo\ActionLoggerMU\Listeners\EventFilter;
 use Netivo\ActionLoggerMU\Listeners\HttpFailureListener;
 use Netivo\ActionLoggerMU\Listeners\MailListener;
 use Netivo\ActionLoggerMU\Listeners\SettingsListener;
@@ -32,6 +33,7 @@ use Netivo\ActionLoggerMU\Performance\ResourcePressureMonitor;
 use Netivo\ActionLoggerMU\Performance\SlowRequestMonitor;
 use Netivo\ActionLoggerMU\Security\FileIntegrityMonitor;
 use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Transport\CollectionRemoteConfig;
 use Netivo\ActionLoggerMU\Transport\Dispatcher;
 use Netivo\ActionLoggerMU\Transport\ErrorDispatcher;
 use Netivo\ActionLoggerMU\Transport\ErrorQueue;
@@ -155,6 +157,20 @@ class Plugin {
 	private ?VitalsRemoteConfig $vitals_remote = null;
 
 	/**
+	 * Cached event collection granularity settings from the dashboard, refreshed by WP-Cron.
+	 *
+	 * @var CollectionRemoteConfig|null
+	 */
+	private ?CollectionRemoteConfig $collection_remote = null;
+
+	/**
+	 * Central collection granularity filter shared with listeners.
+	 *
+	 * @var EventFilter|null
+	 */
+	private ?EventFilter $event_filter = null;
+
+	/**
 	 * Front-end Web Vitals collector when enabled.
 	 *
 	 * @var VitalsCollector|null
@@ -260,6 +276,8 @@ class Plugin {
 			$this->error_collector->register();
 			$this->vitals_remote = new VitalsRemoteConfig( $this->client );
 			$this->vitals_remote->register();
+			$this->collection_remote = new CollectionRemoteConfig( $this->client );
+			$this->collection_remote->register();
 
 			$this->updater        = new Updater( $config, $this->client, new ReleaseClient( $config ), $this->queue );
 			$this->remote_updater = new RemoteUpdater( $config, $this->client, $this->updater );
@@ -273,6 +291,7 @@ class Plugin {
 				$this->error_worker->unschedule();
 				$this->error_collector->unschedule();
 				$this->remote_updater->unschedule();
+				$this->collection_remote->unschedule();
 				wp_clear_scheduled_hook( FileIntegrityMonitor::HOOK );
 				$this->boot_vitals( $config );
 				$this->boot_admin();
@@ -284,7 +303,9 @@ class Plugin {
 			$this->error_worker->schedule();
 			$this->error_collector->schedule();
 			$this->remote_updater->schedule();
+			$this->collection_remote->schedule();
 
+			$this->event_filter     = new EventFilter( $config, $this->collection_remote );
 			$this->dispatcher       = new Dispatcher( $config, $this->queue, $this->client, $this->status );
 			$this->error_dispatcher = new ErrorDispatcher( $config, $this->error_queue, $this->client, $this->status );
 			$this->worker->after_run( [ new CronMonitor( $this->client, $this->error_dispatcher ), 'run' ] );
@@ -345,23 +366,24 @@ class Plugin {
 	 * @return AbstractListener[]
 	 */
 	protected function listeners( EventSink $sink, Config $config ): array {
+		$filter    = $this->event_filter ?? new EventFilter( $config, $this->collection_remote );
 		$listeners = [
-			new AuthListener( $sink, $config ),
-			new ContentListener( $sink, $config ),
-			new SystemListener( $sink, $config ),
-			new UserListener( $sink, $config ),
-			new SettingsListener( $sink, $config ),
+			new AuthListener( $sink, $config, $filter ),
+			new ContentListener( $sink, $config, $filter ),
+			new SystemListener( $sink, $config, $filter ),
+			new UserListener( $sink, $config, $filter ),
+			new SettingsListener( $sink, $config, $filter ),
 		];
 
 		// By plugins_loaded, WooCommerce (a regular plugin) is detectable here.
 		if ( class_exists( 'WooCommerce' ) ) {
-			$listeners[] = new WooCommerceListener( $sink, $config );
+			$listeners[] = new WooCommerceListener( $sink, $config, $filter );
 		}
 		if ( $config->mail_tracking_enabled() ) {
-			$listeners[] = new MailListener( $sink, $config );
+			$listeners[] = new MailListener( $sink, $config, $filter );
 		}
 		if ( $config->http_failures_enabled() ) {
-			$listeners[] = new HttpFailureListener( $sink, $config );
+			$listeners[] = new HttpFailureListener( $sink, $config, $filter );
 		}
 
 		return $listeners;
@@ -436,7 +458,7 @@ class Plugin {
 
 		$updater = $this->updater ?? new Updater( $this->config, $this->client, new ReleaseClient( $this->config ), $this->queue );
 
-		new Admin( $this->config, $this->queue, $this->status, $this->client, $this->worker, $updater, $this->vitals_remote );
+		new Admin( $this->config, $this->queue, $this->status, $this->client, $this->worker, $updater, $this->vitals_remote, $this->collection_remote );
 	}
 
 	/**

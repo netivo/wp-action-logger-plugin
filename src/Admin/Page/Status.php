@@ -8,10 +8,12 @@
 namespace Netivo\ActionLoggerMU\Admin\Page;
 
 use Netivo\ActionLoggerMU\Config;
+use Netivo\ActionLoggerMU\Listeners\EventFilter;
 use Netivo\ActionLoggerMU\Payload\Actor;
 use Netivo\ActionLoggerMU\Payload\EventPayload;
 use Netivo\ActionLoggerMU\Plugin;
 use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Transport\CollectionRemoteConfig;
 use Netivo\ActionLoggerMU\Transport\Queue;
 use Netivo\ActionLoggerMU\Transport\QueueWorker;
 use Netivo\ActionLoggerMU\Transport\Status as DeliveryStatus;
@@ -51,9 +53,10 @@ class Status {
 	 * @param Queue          $queue   Local fallback queue.
 	 * @param DeliveryStatus $status  Delivery status store.
 	 * @param Client         $client  Ingestion API client.
-	 * @param QueueWorker    $worker  Queue worker.
-	 * @param Updater        $updater Self-updater.
-	 * @param VitalsRemoteConfig|null $vitals Cached Web Vitals settings, when available.
+	 * @param QueueWorker                 $worker     Queue worker.
+	 * @param Updater                     $updater    Self-updater.
+	 * @param VitalsRemoteConfig|null     $vitals     Cached Web Vitals settings, when available.
+	 * @param CollectionRemoteConfig|null $collection Cached collection granularity settings, when available.
 	 */
 	public function __construct(
 		private readonly Config $config,
@@ -62,7 +65,8 @@ class Status {
 		private readonly Client $client,
 		private readonly QueueWorker $worker,
 		private readonly Updater $updater,
-		private readonly ?VitalsRemoteConfig $vitals = null
+		private readonly ?VitalsRemoteConfig $vitals = null,
+		private readonly ?CollectionRemoteConfig $collection = null
 	) {
 		add_action( 'admin_menu', [ $this, 'add_menu' ] );
 		add_action( 'admin_init', [ $this, 'handle_submit' ] );
@@ -187,6 +191,31 @@ class Status {
 			'update_checked_at'   => $update['checked_at'],
 			'update_release_url'  => $update['release']['html_url'] ?? '',
 			'vitals'              => $this->vitals_report(),
+			'collection'          => $this->collection_report(),
+		];
+	}
+
+	/**
+	 * Effective collection granularity settings for the view (read-only).
+	 *
+	 * @return array{wc_stock_changes: string, wc_order_status_changes: string, excluded_roles: string[], excluded_contexts: string[], disabled_categories: string[], disabled_actions: string[], fetched_at: int, last_error: string}|null
+	 */
+	private function collection_report(): ?array {
+		if ( null === $this->collection ) {
+			return null;
+		}
+		$stored    = $this->collection->stored();
+		$effective = ( new EventFilter( $this->config, $this->collection ) )->effective();
+
+		return [
+			'wc_stock_changes'        => $effective['wc_stock_changes'],
+			'wc_order_status_changes' => $effective['wc_order_status_changes'],
+			'excluded_roles'          => $effective['excluded_roles'],
+			'excluded_contexts'       => $effective['excluded_contexts'],
+			'disabled_categories'     => $effective['disabled_categories'],
+			'disabled_actions'        => $effective['disabled_actions'],
+			'fetched_at'              => $stored['fetched_at'],
+			'last_error'              => $stored['last_error'],
 		];
 	}
 

@@ -9,6 +9,7 @@ namespace Netivo\ActionLoggerMU\Transport;
 
 use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Plugin;
+use Throwable;
 use WP_Error;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -115,9 +116,30 @@ class Client {
 	 * @return array{status: int, body: array<mixed>|null, error: string}
 	 */
 	public function fetch_vitals_config(): array {
-		// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.wp_remote_get_wp_remote_get -- small read-only settings call made from WP-Cron/WP-CLI only, never during a page load; the result is cached by Vitals\RemoteConfig.
+		return $this->get_json( $this->config->vitals_config_endpoint() );
+	}
+
+	/**
+	 * Fetches the site's event collection granularity settings with a blocking GET.
+	 * Only called from WP-Cron, never while rendering a page.
+	 *
+	 * @return array{status: int, body: array<mixed>|null, error: string}
+	 */
+	public function fetch_collection_config(): array {
+		return $this->get_json( $this->config->collection_config_endpoint() );
+	}
+
+	/**
+	 * Issues an authenticated blocking GET returning a decoded JSON map.
+	 *
+	 * @param string $endpoint Target endpoint URL.
+	 *
+	 * @return array{status: int, body: array<mixed>|null, error: string}
+	 */
+	private function get_json( string $endpoint ): array {
+		// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.wp_remote_get_wp_remote_get -- small read-only settings call made from WP-Cron/WP-CLI only, never during a page load.
 		$response = wp_remote_get(
-			$this->config->vitals_config_endpoint(),
+			$endpoint,
 			[
 				'timeout'     => $this->config->timeout(),
 				'redirection' => 0,
@@ -307,6 +329,7 @@ class Client {
 		}
 
 		$this->maybe_signal_remote_update( $response );
+		$this->maybe_signal_collection_config_version( $response );
 
 		$code  = (int) wp_remote_retrieve_response_code( $response );
 		$error = '';
@@ -329,6 +352,28 @@ class Client {
 		$file_mod_allowed = ! function_exists( 'wp_is_file_mod_allowed' ) || wp_is_file_mod_allowed( 'netivo_action_logger_mu_update' );
 
 		return ( $this->config->remote_update_enabled() && $file_mod_allowed ) ? '1' : '0';
+	}
+
+	/**
+	 * Notifies CollectionRemoteConfig when the API advertises a policy version hash on any response.
+	 *
+	 * @param array<mixed> $response Raw `wp_remote_*` response array.
+	 *
+	 * @return void
+	 */
+	private function maybe_signal_collection_config_version( array $response ): void {
+		if ( ! function_exists( 'wp_remote_retrieve_header' ) || ! function_exists( 'do_action' ) ) {
+			return;
+		}
+
+		try {
+			$version = wp_remote_retrieve_header( $response, 'x-netivo-collection-config-version' );
+			if ( is_string( $version ) && '' !== trim( $version ) ) {
+				do_action( CollectionRemoteConfig::VERSION_SIGNAL_HOOK, trim( $version ) );
+			}
+		} catch ( Throwable $e ) {
+			unset( $e );
+		}
 	}
 
 	/**

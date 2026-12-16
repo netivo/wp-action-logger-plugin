@@ -28,6 +28,7 @@
  * @var string|null               $latest_version
  * @var int                       $update_checked_at
  * @var array{local_enabled: bool, enabled: bool, key_prefix: string, sample_rate: float, local_sample_rate: float|null, exclude_capability: string, fetched_at: int, last_error: string, next_refresh: int|false}|null $vitals
+ * @var array{wc_stock_changes: string, wc_order_status_changes: string, excluded_roles: string[], excluded_contexts: string[], disabled_categories: string[], disabled_actions: string[], fetched_at: int, last_error: string}|null $collection
  * @var string                    $update_release_url
  */
 
@@ -181,6 +182,58 @@ $nt_al_mu_format = static function ( ?int $timestamp ): string {
 					<?php echo esc_html( sprintf( __( 'Settings fetched: %s', 'netivo' ), $nt_al_mu_format( $vitals['fetched_at'] ) ) ); ?>
 					<?php if ( '' !== $vitals['last_error'] ) : ?>
 						&middot; <code><?php echo esc_html( $vitals['last_error'] ); ?></code>
+					<?php endif; ?>
+				</p>
+			</td>
+		</tr>
+	<?php endif; ?>
+	<?php if ( is_array( $collection ) ) : ?>
+		<tr>
+			<th scope="row"><?php esc_html_e( 'Event collection', 'netivo' ); ?></th>
+			<td>
+				<p class="description">
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: 1: WC stock mode, 2: WC order status mode. */
+							__( 'WooCommerce stock: %1$s · Order status: %2$s', 'netivo' ),
+							$collection['wc_stock_changes'],
+							$collection['wc_order_status_changes']
+						)
+					);
+					?>
+				</p>
+				<p class="description">
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: 1: excluded roles, 2: excluded contexts. */
+							__( 'Excluded roles: %1$s · Excluded contexts: %2$s', 'netivo' ),
+							[] === $collection['excluded_roles'] ? '—' : implode( ', ', $collection['excluded_roles'] ),
+							[] === $collection['excluded_contexts'] ? '—' : implode( ', ', $collection['excluded_contexts'] )
+						)
+					);
+					?>
+				</p>
+				<?php if ( [] !== $collection['disabled_categories'] || [] !== $collection['disabled_actions'] ) : ?>
+					<p class="description">
+						<?php
+						echo esc_html(
+							sprintf(
+								/* translators: 1: disabled categories, 2: disabled actions. */
+								__( 'Disabled categories: %1$s · Disabled actions: %2$s', 'netivo' ),
+								[] === $collection['disabled_categories'] ? '—' : implode( ', ', $collection['disabled_categories'] ),
+								[] === $collection['disabled_actions'] ? '—' : implode( ', ', $collection['disabled_actions'] )
+							)
+						);
+						?>
+					</p>
+				<?php endif; ?>
+				<p class="description">
+					<?php /* translators: %s: date and time. */ ?>
+					<?php echo esc_html( sprintf( __( 'Settings fetched: %s', 'netivo' ), $nt_al_mu_format( $collection['fetched_at'] ) ) ); ?>
+					<?php if ( '' !== $collection['last_error'] ) : ?>
+						&middot; <code><?php echo esc_html( $collection['last_error'] ); ?></code>
 					<?php endif; ?>
 				</p>
 			</td>
