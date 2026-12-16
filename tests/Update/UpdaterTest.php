@@ -661,6 +661,25 @@ final class UpdaterTest extends TestCase {
 		$this->addToAssertionCount( 1 );
 	}
 
+	public function test_fetch_trusted_remote_rejects_untrusted_redirect_target(): void {
+		$updater = new UpdaterExposingExtract( Config::from_array( [] ), Mockery::mock( Client::class ), Mockery::mock( ReleaseClient::class ) );
+		Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
+		Functions\when( 'wp_remote_get' )->justReturn(
+			[
+				'response' => [ 'code' => 302 ],
+				'headers'  => [ 'location' => 'https://evil.example/payload.zip' ],
+				'body'     => '',
+			]
+		);
+		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 302 );
+		Functions\when( 'wp_remote_retrieve_header' )->justReturn( 'https://evil.example/payload.zip' );
+
+		$result = $updater->run_fetch_trusted_remote( 'https://github.com/netivo/a.zip' );
+
+		self::assertInstanceOf( \WP_Error::class, $result );
+		self::assertSame( 'untrusted_redirect', $result->get_error_code() );
+	}
+
 	/**
 	 * Creates a fresh temporary directory, tracked for removal in tearDown().
 	 *
@@ -740,6 +759,13 @@ final class UpdaterExposingExtract extends Updater {
 
 	public function run_extract( string $zip_file ): string {
 		return $this->extract( $zip_file );
+	}
+
+	/**
+	 * @return array<string, mixed>|\WP_Error
+	 */
+	public function run_fetch_trusted_remote( string $url ): array|\WP_Error {
+		return $this->fetch_trusted_remote( $url, 10 );
 	}
 }
 

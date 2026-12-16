@@ -22,6 +22,7 @@ final class RemoteUpdaterTest extends TestCase {
 		parent::setUp();
 		Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
 		Functions\when( 'wp_is_file_mod_allowed' )->justReturn( true );
+		Functions\when( 'get_transient' )->justReturn( false );
 		$this->config = Config::from_array(
 			[
 				'api_url' => 'https://logger.example',
@@ -131,5 +132,55 @@ final class RemoteUpdaterTest extends TestCase {
 
 		$remote = new RemoteUpdater( $this->config, $client, $updater );
 		self::assertFalse( $remote->run() );
+	}
+
+	public function test_verify_wake_request_rejects_replayed_request_id(): void {
+		$request_id = '550e8400-e29b-41d4-a716-446655440000';
+		$token_hash = hash( 'sha256', self::KEY );
+		$valid_sig  = hash_hmac( 'sha256', $request_id, $token_hash );
+
+		$updater = Mockery::mock( Updater::class );
+		$updater->shouldReceive( 'can_apply_remote' )->andReturn( true );
+
+		Functions\when( 'get_transient' )->justReturn( [ $request_id ] );
+
+		$remote = new RemoteUpdater( $this->config, Mockery::mock( Client::class ), $updater );
+		$req    = new WP_REST_Request(
+			[
+				'X-Netivo-Update-Request' => $request_id,
+				'X-Netivo-Wake-Signature' => $valid_sig,
+			]
+		);
+
+		self::assertFalse( $remote->verify_wake_request( $req ) );
+	}
+
+	public function test_handle_wake_records_seen_request_id_to_prevent_replay(): void {
+		$request_id = '550e8400-e29b-41d4-a716-446655440000';
+		$updater    = Mockery::mock( Updater::class );
+		$updater->shouldReceive( 'can_apply_remote' )->andReturn( true );
+
+		$stored = [];
+		Functions\when( 'get_transient' )->justReturn( false );
+		Functions\when( 'set_transient' )->alias(
+			static function ( string $key, mixed $value, int $ttl ) use ( &$stored ): bool {
+				$stored[ $key ] = [ 'value' => $value, 'ttl' => $ttl ];
+
+				return true;
+			}
+		);
+		Functions\when( 'wp_next_scheduled' )->justReturn( false );
+		Functions\expect( 'wp_schedule_single_event' )->once()->andReturn( true );
+
+		$remote   = new RemoteUpdater( $this->config, Mockery::mock( Client::class ), $updater );
+		$response = $remote->handle_wake(
+			new WP_REST_Request( [ 'X-Netivo-Update-Request' => $request_id ] )
+		);
+
+		self::assertSame( 202, $response->get_status() );
+		self::assertArrayHasKey( 'nt_mu_action_logger_seen_wakes', $stored );
+		self::assertSame( [ $request_id ], $stored['nt_mu_action_logger_seen_wakes']['value'] );
+		self::assertSame( DAY_IN_SECONDS, $stored['nt_mu_action_logger_seen_wakes']['ttl'] );
+		self::assertArrayHasKey( 'nt_mu_action_logger_wake_lock', $stored );
 	}
 }

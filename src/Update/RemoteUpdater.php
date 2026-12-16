@@ -47,6 +47,16 @@ class RemoteUpdater {
 	public const WAKE_COOLDOWN = 30;
 
 	/**
+	 * Transient tracking recently accepted wake request UUIDs to block replays.
+	 */
+	public const SEEN_WAKES_TRANSIENT = 'nt_mu_action_logger_seen_wakes';
+
+	/**
+	 * Retention window (seconds) for seen wake request IDs.
+	 */
+	public const SEEN_WAKES_TTL = DAY_IN_SECONDS;
+
+	/**
 	 * REST API namespace for the wake endpoint.
 	 */
 	public const REST_NAMESPACE = 'netivo-action-logger-mu/v1';
@@ -168,9 +178,16 @@ class RemoteUpdater {
 			return false;
 		}
 
-		$request_id = trim( $request_id );
-		if ( 1 !== preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $request_id ) ) {
+		$request_id = strtolower( trim( $request_id ) );
+		if ( 1 !== preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $request_id ) ) {
 			return false;
+		}
+
+		if ( function_exists( 'get_transient' ) ) {
+			$seen = get_transient( self::SEEN_WAKES_TRANSIENT );
+			if ( is_array( $seen ) && in_array( $request_id, $seen, true ) ) {
+				return false;
+			}
 		}
 
 		$api_key = $this->config->api_key();
@@ -200,7 +217,19 @@ class RemoteUpdater {
 	 * @return WP_REST_Response
 	 */
 	public function handle_wake( WP_REST_Request $request ): WP_REST_Response {
-		unset( $request );
+		$raw_id     = $request->get_header( 'X-Netivo-Update-Request' );
+		$request_id = is_string( $raw_id ) ? strtolower( trim( $raw_id ) ) : '';
+		if ( 1 === preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $request_id ) && function_exists( 'get_transient' ) ) {
+			$seen = get_transient( self::SEEN_WAKES_TRANSIENT );
+			$seen = is_array( $seen ) ? array_values( array_filter( $seen, 'is_string' ) ) : [];
+			if ( ! in_array( $request_id, $seen, true ) ) {
+				$seen[] = $request_id;
+				if ( count( $seen ) > 50 ) {
+					$seen = array_slice( $seen, -50 );
+				}
+				set_transient( self::SEEN_WAKES_TRANSIENT, $seen, self::SEEN_WAKES_TTL );
+			}
+		}
 
 		if ( false !== get_transient( self::WAKE_LOCK_TRANSIENT ) ) {
 			return new WP_REST_Response( [ 'accepted' => true, 'throttled' => true ], 202 );

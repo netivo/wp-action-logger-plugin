@@ -438,8 +438,7 @@ class Updater {
 		}
 
 		if ( ( null === $signature || '' === $signature ) && null !== $signature_url && '' !== $signature_url ) {
-			// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.wp_remote_get_wp_remote_get,WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout -- small signature fetch during an explicit admin-triggered update.
-			$response = wp_remote_get( $signature_url, [ 'timeout' => 10 ] );
+			$response = $this->fetch_trusted_remote( $signature_url, 10 );
 			if ( $response instanceof WP_Error ) {
 				throw new RuntimeException( 'Could not fetch the release signature.' );
 			}
@@ -471,25 +470,128 @@ class Updater {
 	}
 
 	/**
-	 * Downloads a release asset to a temporary file.
+	 * Downloads a release asset to a temporary file, validating every redirect hop
+	 * against the trusted-host allowlist.
 	 *
 	 * @param string $url Asset URL.
 	 *
 	 * @return string Path to the downloaded file.
 	 *
-	 * @throws RuntimeException When the download fails.
+	 * @throws RuntimeException When the download fails or redirects to an untrusted host.
 	 */
 	protected function download( string $url ): string {
-		if ( ! function_exists( 'download_url' ) ) {
+		if ( ! function_exists( 'wp_tempnam' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/file.php';
 		}
 
-		$file = download_url( $url, 30 );
-		if ( $file instanceof WP_Error ) {
-			throw new RuntimeException( $file->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
+		$tmpfile  = wp_tempnam( $url );
+		$response = $this->fetch_trusted_remote( $url, 30, $tmpfile );
+		if ( $response instanceof WP_Error ) {
+			wp_delete_file( $tmpfile );
+			throw new RuntimeException( $response->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
 		}
 
-		return $file;
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( $code < 200 || $code >= 300 ) {
+			wp_delete_file( $tmpfile );
+			throw new RuntimeException( 'Could not download the release archive (HTTP ' . $code . ').' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
+		}
+
+		return $tmpfile;
+	}
+
+	/**
+	 * Fetches a trusted HTTPS URL while pinning every redirect hop against the
+	 * allowlist so an open redirect on an allowed host can never escape to a
+	 * third-party origin.
+	 *
+	 * @param string      $url         Target HTTPS URL.
+	 * @param int         $timeout     Request timeout in seconds.
+	 * @param string|null $stream_file Optional destination file path when streaming a download.
+	 *
+	 * @return array<string, mixed>|WP_Error
+	 */
+	protected function fetch_trusted_remote( string $url, int $timeout, ?string $stream_file = null ): array|WP_Error {
+		$current_url = $url;
+
+		for ( $hop = 0; $hop <= 3; $hop++ ) {
+			if ( ! $this->is_trusted_url( $current_url ) ) {
+				return new WP_Error( 'untrusted_redirect', 'The release uses an untrusted download location; refusing to install it.' );
+			}
+
+			$args = [
+				'timeout'     => $timeout, // phpcs:ignore WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout -- explicit admin/remote update fetch.
+				'redirection' => 0,
+			];
+			if ( null !== $stream_file ) {
+				$args['stream']   = true;
+				$args['filename'] = $stream_file;
+			}
+
+			if ( function_exists( 'wp_safe_remote_get' ) ) {
+				$response = wp_safe_remote_get( $current_url, $args );
+			} else {
+				// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.wp_remote_get_wp_remote_get -- fallback for unit tests where wp_safe_remote_get is not stubbed.
+				$response = wp_remote_get( $current_url, $args );
+			}
+
+			if ( $response instanceof WP_Error ) {
+				return $response;
+			}
+
+			$code = (int) wp_remote_retrieve_response_code( $response );
+			if ( $code >= 300 && $code < 400 ) {
+				$location = function_exists( 'wp_remote_retrieve_header' ) ? wp_remote_retrieve_header( $response, 'location' ) : '';
+				if ( is_array( $location ) ) {
+					$location = (string) ( $location[0] ?? '' );
+				}
+				if ( '' === trim( $location ) || 3 === $hop ) {
+					return new WP_Error( 'too_many_redirects', 'Too many redirects while fetching the release asset.' );
+				}
+				$resolved = $this->resolve_redirect_url( $current_url, trim( $location ) );
+				if ( null === $resolved ) {
+					return new WP_Error( 'invalid_redirect', 'Invalid redirect URL while fetching the release asset.' );
+				}
+				$current_url = $resolved;
+				continue;
+			}
+
+			return $response;
+		}
+
+		return new WP_Error( 'too_many_redirects', 'Too many redirects while fetching the release asset.' );
+	}
+
+	/**
+	 * Resolves a relative or absolute Location header against the current URL.
+	 *
+	 * @param string $base     Base URL.
+	 * @param string $location Location header value.
+	 *
+	 * @return string|null
+	 */
+	private function resolve_redirect_url( string $base, string $location ): ?string {
+		if ( preg_match( '#^https?://#i', $location ) ) {
+			return $location;
+		}
+		$parts = wp_parse_url( $base );
+		if ( ! is_array( $parts ) || ! isset( $parts['scheme'], $parts['host'] ) ) {
+			return null;
+		}
+		$origin = $parts['scheme'] . '://' . $parts['host'];
+		if ( isset( $parts['port'] ) ) {
+			$origin .= ':' . $parts['port'];
+		}
+		if ( str_starts_with( $location, '//' ) ) {
+			return $parts['scheme'] . ':' . $location;
+		}
+		if ( str_starts_with( $location, '/' ) ) {
+			return $origin . $location;
+		}
+		$base_path = isset( $parts['path'] ) ? dirname( $parts['path'] ) : '';
+		$base_path = '/' === $base_path || '\\' === $base_path || '.' === $base_path ? '' : rtrim( $base_path, '/' );
+
+		return $origin . $base_path . '/' . ltrim( $location, '/' );
 	}
 
 	/**
@@ -527,8 +629,7 @@ class Updater {
 			throw new RuntimeException( 'The release does not publish a checksum; refusing to install it.' );
 		}
 
-		// phpcs:ignore WordPressVIPMinimum.Functions.RestrictedFunctions.wp_remote_get_wp_remote_get,WordPressVIPMinimum.Performance.RemoteRequestTimeout.timeout_timeout -- small, read-only text-file fetch, same trust level as the release metadata call in ReleaseClient; a slightly longer timeout than that 3s call is tolerable since this only runs during an explicit admin-triggered update, never a page load.
-		$response = wp_remote_get( $checksum_url, [ 'timeout' => 10 ] );
+		$response = $this->fetch_trusted_remote( $checksum_url, 10 );
 		if ( $response instanceof WP_Error ) {
 			throw new RuntimeException( 'Could not fetch the release checksum: ' . $response->get_error_message() ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- escaped at output via esc_html in the status view.
 		}
