@@ -68,12 +68,16 @@ require_once __DIR__ . '/src/Listeners/HttpFailureListener.php';
 require_once __DIR__ . '/src/Security/FileIntegrityMonitor.php';
 require_once __DIR__ . '/src/Health/CronMonitor.php';
 require_once __DIR__ . '/src/Performance/SlowRequestMonitor.php';
+require_once __DIR__ . '/src/Performance/ResourcePressureMonitor.php';
 
 require_once __DIR__ . '/src/ErrorLog/FileScanner.php';
 require_once __DIR__ . '/src/ErrorLog/FileTailer.php';
 require_once __DIR__ . '/src/ErrorLog/LogParser.php';
 require_once __DIR__ . '/src/ErrorLog/ErrorCollector.php';
+require_once __DIR__ . '/src/ErrorLog/EmergencyFatalReporter.php';
 require_once __DIR__ . '/src/ErrorLog/RuntimeInterceptor.php';
+require_once __DIR__ . '/src/ErrorLog/DatabaseErrorMonitor.php';
+require_once __DIR__ . '/src/ErrorLog/EndpointFailureMonitor.php';
 
 require_once __DIR__ . '/src/Cli/ErrorLogCommand.php';
 

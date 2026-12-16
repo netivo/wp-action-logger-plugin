@@ -82,6 +82,11 @@ define( 'NETIVO_ACTION_LOGGER_MU_API_KEY', 'nt_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | `http_failures_enabled` | `NETIVO_ACTION_LOGGER_MU_HTTP_FAILURES_ENABLED` | `false` | Opt-in logger for external HTTP API 5xx / 429 / transport failures |
 | `slow_request_ms` | `NETIVO_ACTION_LOGGER_MU_SLOW_REQUEST_MS` | `0` | Opt-in threshold (ms) for `Performance\SlowRequestMonitor` (`0` = disabled) |
 | `slow_request_sample_rate` | `NETIVO_ACTION_LOGGER_MU_SLOW_REQUEST_SAMPLE_RATE` | `1.0` | Fraction (`0`–`1`) of slow requests sampled when `slow_request_ms > 0` |
+| `emergency_fatal_cooldown` | `NETIVO_ACTION_LOGGER_MU_EMERGENCY_FATAL_COOLDOWN` | `60` | Minimum seconds between direct emergency HTTP fatal reports (`0` disables; `10`–`3600`) |
+| `capture_runtime_errors` | `NETIVO_ACTION_LOGGER_MU_CAPTURE_RUNTIME_ERRORS` | `true` | Capture warnings, notices, deprecations and recoverable errors via `set_error_handler()` even when `error_reporting(0)` / `WP_DEBUG = false` |
+| `capture_db_errors` | `NETIVO_ACTION_LOGGER_MU_CAPTURE_DB_ERRORS` | `true` | Capture `$wpdb->last_error` and `$GLOBALS['EZSQL_ERROR']` database failures on `shutdown` |
+| `capture_endpoint_errors` | `NETIVO_ACTION_LOGGER_MU_CAPTURE_ENDPOINT_ERRORS` | `true` | Capture WordPress REST API (`>= 500`, `401`, `403`, `429`; `404` excluded by default) and `admin-ajax.php` failures |
+| `memory_warn_percent` | `NETIVO_ACTION_LOGGER_MU_MEMORY_WARN_PERCENT` | `80` | Peak memory warning threshold in % (`0` disables, `50`–`99`; `>= 92%` escalates to `error`) |
 
 Priority, highest first: constants, then the `netivo_action_logger_mu_config`
 filter (lowest priority; useful for setting defaults from another mu-plugin).
@@ -91,6 +96,9 @@ not assume a Netivo theme.
 ### Delivery modes
 - **`shutdown`** (default): events are sent at the end of the request with a blocking request whose result is checked; failures are queued and retried by WP-Cron every 5 minutes. Under PHP-FPM or LiteSpeed the response is finished first, so visitors never wait.
 - **`queue`**: every event is queued and only WP-Cron sends. Use this on hosts without PHP-FPM (e.g. Apache mod_php), where an unreachable API could otherwise add up to `timeout` seconds to the end of a request.
+- **Emergency fatal delivery**: as soon as the MU plugin loads (from `wp-config.php` constants), `ErrorLog\EmergencyFatalReporter` registers an early `register_shutdown_function()` and `wp_should_handle_php_error` hook. If a permanent fatal or parse error crashes WordPress before `plugins_loaded` or calls `wp_die()` (including when `wp-cron.php` is broken), it sends the fatal directly over HTTP at most once per `emergency_fatal_cooldown` seconds (60 s by default, enforced via an atomic file lock with transient fallback).
+- **Runtime error capture (`capture_runtime_errors`)**: `set_error_handler()` captures `E_WARNING`, `E_USER_WARNING`, `E_RECOVERABLE_ERROR`, `E_NOTICE`, `E_USER_NOTICE`, `E_DEPRECATED` and `E_USER_DEPRECATED` (pre-boot and after boot) even when `error_reporting(0)`, `log_errors = Off` or `WP_DEBUG = false` is set, skipping PHP 8 `@`-silenced calls, deduplicating repeats per request (max 50 unique entries), and attaching argument-free backtraces and request metadata.
+- **Additional diagnostics & security**: `ErrorLog\DatabaseErrorMonitor` (`wpdb_error`), `ErrorLog\EndpointFailureMonitor` (`rest_api_error`, `ajax_error`), `Performance\ResourcePressureMonitor` (`resource_pressure`), `Health\CronMonitor` Object Cache health check (`object_cache` + snapshot telemetry), extended `AuthListener` (`rest_auth_failed`, `xmlrpc_called`), `SystemListener` (`db_upgraded`), `WooCommerceListener` (`wc_db_upgraded`, `webhook_delivery_failed`, `webhook_disabled`, `payment_gateway_option_changed_oob`), and uploads PHP scanner (`suspicious_upload_file`) in `Security\FileIntegrityMonitor`.
 
 WP-Cron runs on page visits; on low-traffic sites consider triggering `wp-cron.php` from a system cron.
 
@@ -98,9 +106,9 @@ WP-Cron runs on page visits; on low-traffic sites consider triggering `wp-cron.p
 Every public front-end page loads `assets/js/netivo-vitals.min.js` (handle `netivo-vitals`, deferred, ~4.5 KB gzip, built from `packages/vitals-collector` with Google's `web-vitals` 6.2.3). It reports LCP, INP, CLS, FCP and TTFB straight from the visitor's browser to the API with a public, write-only key, so measuring adds no PHP work beyond one script tag.
 
 - No extra configuration: a twice-daily WP-Cron job fetches the public key and sample rate from the API with the site token (`wp action-logger vitals-config --refresh` does it immediately). Until then the script is not printed.
-- Logged-in administrators (`manage_options`) are not measured; WooCommerce customers and other visitors are.
+- Logged-in administrators (`manage_options`) are excluded from Core Web Vitals metrics and Live Mode pings (`measureVitals: false`); WooCommerce customers and other visitors are measured. When **Capture browser JS errors** (`capture_js_errors`) is enabled in the dashboard, the script also loads in errors-only mode for `wp-admin` screens and logged-in admins (capturing runtime exceptions, unhandled promise rejections, failed `<script>`/`<link>`/same-origin `<img>` assets, and same-origin `fetch()` 5xx/network failures).
 - Exclude the `netivo-vitals` handle from JS "combine/delay" optimizations, and purge the page cache after rotating the key in the dashboard.
-- Return `false` from `netivo_action_logger_mu_vitals_should_load` to skip a request (e.g. until cookie consent).
+- Return `false` from `netivo_action_logger_mu_vitals_should_load` to skip front-end loading (e.g. until cookie consent), or `netivo_action_logger_mu_admin_js_errors_should_load` to skip `wp-admin` error capture on specific admin screens.
 
 See `docs/architecture/web-vitals.md` in the monorepo for the full design.
 
@@ -208,10 +216,14 @@ exactly (loader file + plugin directory).
 | `netivo_action_logger_mu_ignored_post_types` | Post types the content listener skips, even when tracked |
 | `netivo_action_logger_mu_tracked_options` | Options (name => severity) the settings listener logs |
 | `netivo_action_logger_mu_allowed_domains` | Email domains allowed to see this module's admin UI |
-| `netivo_action_logger_mu_vitals_should_load` | Return `false` to skip the Web Vitals collector on a request |
+| `netivo_action_logger_mu_vitals_should_load` | Return `false` to skip the Web Vitals collector on a front-end request |
+| `netivo_action_logger_mu_admin_js_errors_should_load` | Return `false` to skip browser JS error capture on a `wp-admin` screen |
 | `netivo_action_logger_mu_file_integrity_paths` | Customize file paths hashed by `Security\FileIntegrityMonitor` |
+| `netivo_action_logger_mu_allowed_upload_php_paths` | Relative upload paths exempt from suspicious `.php`/`.phtml`/`.phar` upload detection |
 | `netivo_action_logger_mu_mail_failed_severity` | Customize severity assigned to `mail_send_failed` events |
 | `netivo_action_logger_mu_ignored_http_hosts` | Hostnames excluded from `HttpFailureListener` logging |
+| `netivo_action_logger_mu_tracked_rest_4xx_statuses` | REST 4xx status codes logged as warnings (default `[401, 403, 429]`; `404` excluded) |
+| `netivo_action_logger_mu_ignored_rest_routes` | REST API route prefixes excluded from `EndpointFailureMonitor` |
 
 ## Development
 ```bash

@@ -125,6 +125,8 @@ if ( ! class_exists( 'wpdb' ) ) {
 	 */
 	class wpdb {
 		public string $prefix = 'wp_';
+		public string $last_error = '';
+		public string $last_query = '';
 		/** @var string[] */
 		public array $queries = [];
 		/** @var array<string, array<int, mixed>> */
@@ -222,7 +224,11 @@ if ( ! class_exists( 'WP_REST_Request' ) ) {
 		/**
 		 * @param array<string, string> $headers
 		 */
-		public function __construct( array $headers = [] ) {
+		public function __construct(
+			array $headers = [],
+			private string $method = 'GET',
+			private string $route = '/'
+		) {
 			foreach ( $headers as $name => $value ) {
 				$this->headers[ strtolower( $name ) ] = $value;
 			}
@@ -230,6 +236,14 @@ if ( ! class_exists( 'WP_REST_Request' ) ) {
 
 		public function get_header( string $key ): ?string {
 			return $this->headers[ strtolower( $key ) ] ?? null;
+		}
+
+		public function get_method(): string {
+			return $this->method;
+		}
+
+		public function get_route(): string {
+			return $this->route;
 		}
 	}
 }

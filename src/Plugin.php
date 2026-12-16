@@ -10,6 +10,9 @@ namespace Netivo\ActionLoggerMU;
 use Netivo\ActionLoggerMU\Admin\Admin;
 use Netivo\ActionLoggerMU\Cli\ErrorLogCommand;
 use Netivo\ActionLoggerMU\Cli\VitalsCommand;
+use Netivo\ActionLoggerMU\ErrorLog\DatabaseErrorMonitor;
+use Netivo\ActionLoggerMU\ErrorLog\EmergencyFatalReporter;
+use Netivo\ActionLoggerMU\ErrorLog\EndpointFailureMonitor;
 use Netivo\ActionLoggerMU\ErrorLog\ErrorCollector;
 use Netivo\ActionLoggerMU\ErrorLog\FileScanner;
 use Netivo\ActionLoggerMU\ErrorLog\FileTailer;
@@ -25,6 +28,7 @@ use Netivo\ActionLoggerMU\Listeners\SettingsListener;
 use Netivo\ActionLoggerMU\Listeners\SystemListener;
 use Netivo\ActionLoggerMU\Listeners\UserListener;
 use Netivo\ActionLoggerMU\Listeners\WooCommerceListener;
+use Netivo\ActionLoggerMU\Performance\ResourcePressureMonitor;
 use Netivo\ActionLoggerMU\Performance\SlowRequestMonitor;
 use Netivo\ActionLoggerMU\Security\FileIntegrityMonitor;
 use Netivo\ActionLoggerMU\Transport\Client;
@@ -179,13 +183,42 @@ class Plugin {
 	private ?FileIntegrityMonitor $file_integrity = null;
 
 	/**
+	 * Early pre-boot fatal interceptor and rate-limited emergency HTTP reporter.
+	 *
+	 * @var EmergencyFatalReporter|null
+	 */
+	private ?EmergencyFatalReporter $emergency_reporter = null;
+
+	/**
 	 * Plugin constructor.
 	 */
 	public function __construct() {
+		$this->register_early_fatal_handler();
+
 		if ( did_action( 'plugins_loaded' ) ) {
 			$this->boot();
 		} else {
 			add_action( 'plugins_loaded', [ $this, 'boot' ], 20 );
+		}
+	}
+
+	/**
+	 * Registers the pre-boot `register_shutdown_function` and fatal error handler
+	 * immediately from `wp-config.php` constants, before regular plugins load. Never throws.
+	 *
+	 * @return void
+	 */
+	protected function register_early_fatal_handler(): void {
+		try {
+			$early_config = Config::from_constants_only();
+			if ( ! $early_config->is_active() || ( $early_config->emergency_fatal_cooldown() <= 0 && ! $early_config->capture_runtime_errors() ) ) {
+				return;
+			}
+
+			$this->emergency_reporter = new EmergencyFatalReporter( $early_config );
+			$this->emergency_reporter->register_early();
+		} catch ( Throwable $e ) {
+			unset( $e );
 		}
 	}
 
@@ -235,6 +268,7 @@ class Plugin {
 			$this->boot_cli();
 
 			if ( ! $config->is_active() ) {
+				$this->emergency_reporter?->deactivate();
 				$this->worker->unschedule();
 				$this->error_worker->unschedule();
 				$this->error_collector->unschedule();
@@ -250,10 +284,10 @@ class Plugin {
 			$this->error_worker->schedule();
 			$this->error_collector->schedule();
 			$this->remote_updater->schedule();
-			$this->worker->after_run( [ new CronMonitor( $this->client ), 'run' ] );
 
 			$this->dispatcher       = new Dispatcher( $config, $this->queue, $this->client, $this->status );
 			$this->error_dispatcher = new ErrorDispatcher( $config, $this->error_queue, $this->client, $this->status );
+			$this->worker->after_run( [ new CronMonitor( $this->client, $this->error_dispatcher ), 'run' ] );
 
 			foreach ( $this->listeners( $this->dispatcher, $config ) as $listener ) {
 				$listener->register();
@@ -267,10 +301,31 @@ class Plugin {
 				$this->file_integrity->unschedule();
 			}
 
+			if ( null === $this->emergency_reporter ) {
+				$this->emergency_reporter = new EmergencyFatalReporter( $config );
+			} else {
+				$this->emergency_reporter->update_config( $config );
+			}
+			$this->emergency_reporter->mark_booted();
+
+			foreach ( $this->emergency_reporter->drain_early_errors() as $early_error ) {
+				$this->error_dispatcher->dispatch( $early_error );
+			}
+
 			( new RuntimeInterceptor(
 				$this->error_dispatcher,
-				[ [ $this->error_dispatcher, 'flush_to_queue' ], [ $this->dispatcher, 'flush_to_queue' ] ]
+				[ [ $this->error_dispatcher, 'flush_to_queue' ], [ $this->dispatcher, 'flush_to_queue' ] ],
+				$this->emergency_reporter,
+				$config->capture_runtime_errors()
 			) )->register();
+
+			if ( $config->capture_db_errors() ) {
+				( new DatabaseErrorMonitor( $this->error_dispatcher ) )->register();
+			}
+			if ( $config->capture_endpoint_errors() ) {
+				( new EndpointFailureMonitor( $this->error_dispatcher ) )->register();
+			}
+			( new ResourcePressureMonitor( $config, $this->error_dispatcher ) )->register();
 
 			$this->boot_vitals( $config );
 			( new SlowRequestMonitor( $config, $this->client, $this->vitals_collector ) )->register();
