@@ -447,14 +447,14 @@ class Plugin {
 		$relative = 'assets/js/' . VitalsCollector::HANDLE . '.min.js';
 
 		// On chrooted hosts where ABSPATH is '//', WPMU_PLUGIN_DIR starts with '//' while __DIR__ starts with '/', causing plugins_url() to miss the mu-plugins prefix.
-		if ( defined( 'WPMU_PLUGIN_URL' ) && defined( 'WPMU_PLUGIN_DIR' ) ) {
+		if ( defined( 'WPMU_PLUGIN_DIR' ) ) {
 			$norm_dir    = ltrim( wp_normalize_path( $dir ), '/' );
 			$norm_mu_dir = ltrim( untrailingslashit( wp_normalize_path( (string) WPMU_PLUGIN_DIR ) ), '/' );
 
 			if ( '' !== $norm_mu_dir && str_starts_with( $norm_dir, $norm_mu_dir . '/' ) ) {
 				$subpath = trim( substr( $norm_dir, strlen( $norm_mu_dir ) ), '/' );
 
-				return set_url_scheme( untrailingslashit( (string) WPMU_PLUGIN_URL ) ) . '/' . $subpath . '/' . $relative;
+				return plugins_url( $relative, untrailingslashit( (string) WPMU_PLUGIN_DIR ) . '/' . $subpath . '/netivo-action-logger-mu.php' );
 			}
 		}
 
