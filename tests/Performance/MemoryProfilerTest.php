@@ -23,11 +23,17 @@ final class MemoryProfilerTest extends TestCase {
 	private array $server;
 	/** @var mixed */
 	private mixed $prev_object_cache = null;
+	/** @var mixed */
+	private mixed $prev_l10n = null;
+	/** @var mixed */
+	private mixed $prev_wp_query = null;
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->server            = $_SERVER;
 		$this->prev_object_cache = $GLOBALS['wp_object_cache'] ?? null;
+		$this->prev_l10n         = $GLOBALS['l10n'] ?? null;
+		$this->prev_wp_query     = $GLOBALS['wp_query'] ?? null;
 		$this->options           = [];
 		$this->transients        = [];
 
@@ -60,6 +66,8 @@ final class MemoryProfilerTest extends TestCase {
 	protected function tearDown(): void {
 		$_SERVER                    = $this->server;
 		$GLOBALS['wp_object_cache'] = $this->prev_object_cache;
+		$GLOBALS['l10n']            = $this->prev_l10n;
+		$GLOBALS['wp_query']        = $this->prev_wp_query;
 		parent::tearDown();
 	}
 
@@ -85,16 +93,45 @@ final class MemoryProfilerTest extends TestCase {
 		$profiler->register_early( $config );
 		$profiler->attach( $config, $client, new MemoryProfilerRemoteConfig( $client ) );
 
-		// Simulate muplugins_loaded baseline -> plugin_loaded deltas.
-		$profiler->record_phase( 'muplugins_loaded' );
+		// Simulate muplugins_loaded baseline -> plugin_loaded deltas & timings.
+		$profiler->record_phase( 'muplugins_loaded', 1000.05 );
 		$base = memory_get_usage( false );
-		$profiler->record_plugin_loaded( '/var/www/html/wp-content/plugins/akismet/akismet.php', $base + ( 512 * 1024 ) );
-		$profiler->record_plugin_loaded( '/var/www/html/wp-content/plugins/woocommerce/woocommerce.php', $base + ( 512 * 1024 ) + ( 4096 * 1024 ) );
+		$profiler->record_plugin_loaded( '/var/www/html/wp-content/plugins/akismet/akismet.php', $base + ( 512 * 1024 ), 1000.10 );
+		$profiler->record_plugin_loaded( '/var/www/html/wp-content/plugins/woocommerce/woocommerce.php', $base + ( 512 * 1024 ) + ( 4096 * 1024 ), 1000.25 );
+
+		$GLOBALS['l10n'] = [
+			'woocommerce' => (object) [
+				'entries' => [
+					'Cart'     => (object) [ 'translations' => [ 'Koszyk' ] ],
+					'Checkout' => (object) [ 'translations' => [ 'Zamówienie' ] ],
+				],
+			],
+		];
+
+		$fake_query = new class() {
+			public int $post_count  = 12;
+			public int $found_posts = 48;
+
+			public function get( string $key ): mixed {
+				return match ( $key ) {
+					'posts_per_page' => -1,
+					'post_type'      => 'product_variation',
+					default          => null,
+				};
+			}
+
+			public function is_main_query(): bool {
+				return true;
+			}
+		};
+		$GLOBALS['wp_query'] = $fake_query;
+		$posts               = [ (object) [ 'ID' => 1 ], (object) [ 'ID' => 2 ] ];
+		self::assertSame( $posts, $profiler->observe_wp_query_posts( $posts, $fake_query ) );
 
 		// Below threshold -> skipped.
 		self::assertNull( $profiler->record( 50 * 1048576, 55 * 1048576, '100M', 1001.0 ) );
 
-		// Above threshold -> dispatched with plugin deltas.
+		// Above threshold -> dispatched with plugin deltas, timings, l10n, and WP_Query summary.
 		$profile = $profiler->record( 78 * 1048576, 80 * 1048576, '100M', 1002.0 );
 		self::assertNotNull( $profile );
 		self::assertSame( '/wp-json/wc/v3/orders', $profile['url_path'] );
@@ -104,11 +141,21 @@ final class MemoryProfilerTest extends TestCase {
 		self::assertTrue( $profile['object_cache_dropin'] );
 		self::assertSame( 'woocommerce', $profile['plugins'][0]['slug'] );
 		self::assertSame( 4096.0, $profile['plugins'][0]['memory_delta_kb'] );
+		self::assertEqualsWithDelta( 150.0, $profile['plugins'][0]['boot_ms'], 1.0 );
 		self::assertSame( 'akismet', $profile['plugins'][1]['slug'] );
 		self::assertEqualsWithDelta( 512.0, $profile['plugins'][1]['memory_delta_kb'], 5.0 );
+		self::assertSame( 50.0, $profile['phases'][0]['elapsed_ms'] );
+		self::assertSame( 1, $profile['l10n_domains_count'] );
+		self::assertSame( 'woocommerce', $profile['top_l10n'][0]['domain'] );
+		self::assertSame( 2, $profile['top_l10n'][0]['entries'] );
+		self::assertNotNull( $profile['wp_query_summary'] );
+		self::assertSame( 'product_variation', $profile['wp_query_summary']['main_query_post_type'] );
+		self::assertCount( 1, $profile['wp_query_summary']['unbounded_queries'] );
+		self::assertSame( 2, $profile['wp_query_summary']['unbounded_queries'][0]['posts_returned'] );
 	}
 
-	public function test_debug_window_expiration_and_rate_cap(): void {
+	public function test_debug_window_expiration_rate_cap_and_targeting_filters(): void {
+		$_SERVER['REQUEST_URI'] = '/shop/';
 		$config = Config::from_array(
 			[
 				'api_url' => 'https://logger.example',
@@ -127,15 +174,25 @@ final class MemoryProfilerTest extends TestCase {
 			'version'           => 'v1',
 			'mode'              => 'debug_window',
 			'threshold_percent' => 70,
-			'expires_at'        => 1000,
+			'context_filter'    => [],
+			'url_pattern'       => '/checkout*',
+			'expires_at'        => 5000,
 		];
+		// Non-matching URL -> skipped without consuming rate cap.
 		self::assertNull( $profiler->record( 20 * 1048576, 20 * 1048576, '256M', 2000.0 ) );
 
-		$this->options[ MemoryProfilerRemoteConfig::OPTION ]['expires_at'] = 5000;
+		// Context mismatch (setUp sets wp_doing_cron => true, so context is 'cron') -> skipped.
+		$_SERVER['REQUEST_URI'] = '/checkout/';
+		$this->options[ MemoryProfilerRemoteConfig::OPTION ]['context_filter'] = [ 'front' ];
+		self::assertNull( $profiler->record( 20 * 1048576, 20 * 1048576, '256M', 2000.0 ) );
+
+		// Matching context + matching URL pattern -> sent.
+		$this->options[ MemoryProfilerRemoteConfig::OPTION ]['context_filter'] = [ 'cron' ];
 		$sent = $profiler->record( 20 * 1048576, 20 * 1048576, '256M', 2000.0 );
 		self::assertNotNull( $sent );
 		self::assertSame( 'debug_window', $sent['trigger_reason'] );
 
+		// Rate cap exhausted -> skipped.
 		$this->transients[ MemoryProfiler::RATE_CAP_TRANSIENT ] = MemoryProfiler::RATE_CAP_LIMIT;
 		self::assertNull( $profiler->record( 20 * 1048576, 20 * 1048576, '256M', 2001.0 ) );
 	}
