@@ -71,6 +71,8 @@ require_once __DIR__ . '/src/Security/FileIntegrityMonitor.php';
 require_once __DIR__ . '/src/Health/CronMonitor.php';
 require_once __DIR__ . '/src/Performance/SlowRequestMonitor.php';
 require_once __DIR__ . '/src/Performance/ResourcePressureMonitor.php';
+require_once __DIR__ . '/src/Performance/MemoryProfilerRemoteConfig.php';
+require_once __DIR__ . '/src/Performance/MemoryProfiler.php';
 
 require_once __DIR__ . '/src/ErrorLog/FileScanner.php';
 require_once __DIR__ . '/src/ErrorLog/FileTailer.php';

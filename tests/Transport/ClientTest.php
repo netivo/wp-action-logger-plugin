@@ -202,4 +202,19 @@ final class ClientTest extends TestCase {
 		self::assertTrue( $reported );
 		self::assertSame( 'https://logger.example/api/v1/ingest/plugin-update/report', $this->requests[1]['url'] );
 	}
+
+	public function test_sends_memory_profiles_and_signals_memory_config_version(): void {
+		Functions\when( 'wp_is_file_mod_allowed' )->justReturn( false );
+		Functions\when( 'wp_remote_retrieve_header' )->alias(
+			static fn ( array $response, string $header ): string => 'x-netivo-memory-config-version' === $header ? 'memv2' : ''
+		);
+		\Brain\Monkey\Actions\expectDone( 'netivo_action_logger_mu_memory_config_version' )->once()->with( 'memv2' );
+
+		$this->respond( [ self::http( 202 ) ] );
+		$result = $this->client->send_memory_profiles( [ [ 'url_path' => '/' ] ] );
+
+		self::assertTrue( $result->is_delivered() );
+		self::assertSame( 'https://logger.example/api/v1/ingest/memory-profiles', $this->requests[0]['url'] );
+		self::assertSame( '{"profiles":[{"url_path":"\/"}]}', $this->requests[0]['args']['body'] );
+	}
 }
