@@ -283,6 +283,8 @@ class Plugin {
 			$this->remote_updater = new RemoteUpdater( $config, $this->client, $this->updater );
 			$this->remote_updater->register();
 
+			add_action( 'init', [ self::class, 'load_translations' ], 1 );
+
 			$this->boot_cli();
 
 			if ( ! $config->is_active() ) {
@@ -444,6 +446,28 @@ class Plugin {
 		$dir = defined( 'NETIVO_ACTION_LOGGER_MU_DIR' ) ? (string) NETIVO_ACTION_LOGGER_MU_DIR : dirname( __DIR__ );
 
 		return plugins_url( 'assets/js/' . VitalsCollector::HANDLE . '.min.js', $dir . '/netivo-action-logger-mu.php' );
+	}
+
+	/**
+	 * Loads compiled translations matching the active WordPress locale on `init`.
+	 *
+	 * @return void
+	 */
+	public static function load_translations(): void {
+		try {
+			$locale = function_exists( 'determine_locale' ) ? determine_locale() : ( function_exists( 'get_locale' ) ? get_locale() : '' );
+			if ( '' === $locale || ! function_exists( 'load_textdomain' ) ) {
+				return;
+			}
+
+			$dir     = defined( 'NETIVO_ACTION_LOGGER_MU_DIR' ) ? (string) NETIVO_ACTION_LOGGER_MU_DIR : dirname( __DIR__ );
+			$mo_file = $dir . '/languages/netivo-' . $locale . '.mo';
+			if ( is_readable( $mo_file ) ) {
+				load_textdomain( 'netivo', $mo_file );
+			}
+		} catch ( Throwable $e ) {
+			unset( $e );
+		}
 	}
 
 	/**

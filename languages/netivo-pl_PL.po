@@ -1,0 +1,299 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Netivo Action Logger MU\n"
+"Language: pl_PL\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+#: src/Admin/Page/Status.php:83
+#: views/admin/pages/action-logger-mu-status.phtml:61
+msgid "Action Logger (MU)"
+msgstr "Action Logger (MU)"
+
+#: src/Admin/Page/Status.php:101
+msgid "You do not have permission to perform this action."
+msgstr "Nie masz uprawnień do wykonania tej akcji."
+
+#: src/Admin/Page/Status.php:130
+msgid "You do not have permission to view this page."
+msgstr "Nie masz uprawnień do przeglądania tej strony."
+
+#: src/Admin/Page/Status.php:255
+msgid "The module is not configured, so no ping was sent."
+msgstr "Moduł nie jest skonfigurowany, więc nie wysłano testowego sygnału."
+
+#: src/Admin/Page/Status.php:285
+#, php-format
+msgid "Ping delivered in %d ms. The event appears in the dashboard as \"test_ping\"."
+msgstr "Testowy sygnał dostarczono w %d ms. Zdarzenie pojawi się w panelu jako „test_ping”."
+
+#: src/Admin/Page/Status.php:294
+#, php-format
+msgid "Ping failed: %s"
+msgstr "Wysyłka sygnału nie powiodła się: %s"
+
+#: src/Admin/Page/Status.php:310
+#, php-format
+msgid "Delivered %1$d queued event(s); %2$d remaining."
+msgstr "Dostarczono zdarzeń z kolejki: %1$d; pozostało: %2$d."
+
+#: src/Admin/Page/Status.php:326
+#, php-format
+msgid "Update available: version %1$s (currently running %2$s)."
+msgstr "Dostępna aktualizacja: wersja %1$s (obecnie zainstalowana %2$s)."
+
+#: src/Admin/Page/Status.php:332
+msgid "No update available; already on the latest version."
+msgstr "Brak aktualizacji; używasz już najnowszej wersji."
+
+#: src/Admin/Page/Status.php:348
+#, php-format
+msgid "Updated to version %s. Reload this page to confirm."
+msgstr "Zaktualizowano do wersji %s. Odśwież tę stronę, aby potwierdzić."
+
+#: src/Admin/Page/Status.php:355
+#, php-format
+msgid "Update failed: %s"
+msgstr "Aktualizacja nie powiodła się: %s"
+
+#: src/ErrorLog/ErrorCollector.php:83
+msgid "Every 12 minutes (Action Logger Errors)"
+msgstr "Co 12 minut (Błędy Action Logger)"
+
+#: src/Transport/QueueWorker.php:113
+msgid "Every 5 minutes (Action Logger MU)"
+msgstr "Co 5 minut (Action Logger MU)"
+
+#: views/admin/pages/action-logger-mu-status.phtml:43
+msgid "Connected"
+msgstr "Połączono"
+
+#: views/admin/pages/action-logger-mu-status.phtml:44
+msgid "Configured, nothing sent yet"
+msgstr "Skonfigurowano, jeszcze nic nie wysłano"
+
+#: views/admin/pages/action-logger-mu-status.phtml:45
+msgid "Offline / connection failed"
+msgstr "Offline / błąd połączenia"
+
+#: views/admin/pages/action-logger-mu-status.phtml:46
+msgid "API key refused"
+msgstr "Klucz API odrzucony"
+
+#: views/admin/pages/action-logger-mu-status.phtml:47
+msgid "Not configured"
+msgstr "Nieskonfigurowano"
+
+#: views/admin/pages/action-logger-mu-status.phtml:48
+msgid "Disabled"
+msgstr "Wyłączono"
+
+#: views/admin/pages/action-logger-mu-status.phtml:53
+msgid "never"
+msgstr "nigdy"
+
+#: views/admin/pages/action-logger-mu-status.phtml:57
+#, php-format
+msgid "%1$s (%2$s ago)"
+msgstr "%1$s (%2$s temu)"
+
+#: views/admin/pages/action-logger-mu-status.phtml:69
+msgid "Audit events from this site are sent to the Netivo Action Logger by a must-use plugin. Configuration is read-only here: it comes from wp-config.php constants."
+msgstr "Zdarzenia audytu z tej strony są wysyłane do Netivo Action Logger przez wtyczkę must-use. Konfiguracja jest tutaj tylko do odczytu: pochodzi ze stałych wp-config.php."
+
+#: views/admin/pages/action-logger-mu-status.phtml:73
+msgid "Status"
+msgstr "Status"
+
+#: views/admin/pages/action-logger-mu-status.phtml:87
+msgid "Endpoint"
+msgstr "Endpoint"
+
+#: views/admin/pages/action-logger-mu-status.phtml:91
+msgid "API key"
+msgstr "Klucz API"
+
+#: views/admin/pages/action-logger-mu-status.phtml:95
+msgid "Delivery mode"
+msgstr "Tryb wysyłki"
+
+#: views/admin/pages/action-logger-mu-status.phtml:102
+msgid "Events are written to the local queue and sent by WP-Cron every 5 minutes."
+msgstr "Zdarzenia są zapisywane w lokalnej kolejce i wysyłane przez WP-Cron co 5 minut."
+
+#: views/admin/pages/action-logger-mu-status.phtml:103
+msgid "Events are sent at the end of each request, after the page has been delivered; failures are queued."
+msgstr "Zdarzenia są wysyłane na końcu każdego żądania po wygenerowaniu strony; nieudane trafiają do kolejki."
+
+#: views/admin/pages/action-logger-mu-status.phtml:110
+msgid "Queued events"
+msgstr "Zdarzenia w kolejce"
+
+#: views/admin/pages/action-logger-mu-status.phtml:115
+#, php-format
+msgid "oldest from %s UTC"
+msgstr "najstarsze z %s UTC"
+
+#: views/admin/pages/action-logger-mu-status.phtml:119
+#, php-format
+msgid "Next queue run in %s."
+msgstr "Następne uruchomienie kolejki za %s."
+
+#: views/admin/pages/action-logger-mu-status.phtml:124
+msgid "Last successful delivery"
+msgstr "Ostatnia udana wysyłka"
+
+#: views/admin/pages/action-logger-mu-status.phtml:128
+msgid "Last error"
+msgstr "Ostatni błąd"
+
+#: views/admin/pages/action-logger-mu-status.phtml:131
+msgid "none"
+msgstr "brak"
+
+#: views/admin/pages/action-logger-mu-status.phtml:140
+msgid "Dropped events"
+msgstr "Odrzucone zdarzenia"
+
+#: views/admin/pages/action-logger-mu-status.phtml:146
+msgid "Critical events lost"
+msgstr "Utracone zdarzenia krytyczne"
+
+#: views/admin/pages/action-logger-mu-status.phtml:149
+msgid "Critical events evicted from the full local queue before delivery."
+msgstr "Krytyczne zdarzenia usunięte z pełnej lokalnej kolejki przed dostarczeniem."
+
+#: views/admin/pages/action-logger-mu-status.phtml:155
+msgid "Web Vitals"
+msgstr "Web Vitals"
+
+#: views/admin/pages/action-logger-mu-status.phtml:158
+msgid "disabled in wp-config.php"
+msgstr "wyłączone w wp-config.php"
+
+#: views/admin/pages/action-logger-mu-status.phtml:160
+msgid "measuring"
+msgstr "pomiar aktywny"
+
+#: views/admin/pages/action-logger-mu-status.phtml:162
+#, php-format
+msgid "sample rate %s%%"
+msgstr "częstotliwość próbkowania %s%%"
+
+#: views/admin/pages/action-logger-mu-status.phtml:164
+msgid "not active"
+msgstr "nieaktywne"
+
+#: views/admin/pages/action-logger-mu-status.phtml:165
+msgid "waiting for settings from the dashboard, or disabled there"
+msgstr "oczekiwanie na ustawienia z panelu lub wyłączone w panelu"
+
+#: views/admin/pages/action-logger-mu-status.phtml:169
+#, php-format
+msgid "Public key: %s"
+msgstr "Klucz publiczny: %s"
+
+#: views/admin/pages/action-logger-mu-status.phtml:174
+msgid "all visitors are measured"
+msgstr "mierzeni są wszyscy odwiedzający"
+
+#: views/admin/pages/action-logger-mu-status.phtml:176
+#, php-format
+msgid "logged-in users with \"%s\" are not measured"
+msgstr "zalogowani użytkownicy z uprawnieniem „%s” nie są mierzeni"
+
+#: views/admin/pages/action-logger-mu-status.phtml:182
+#, php-format
+msgid "Settings fetched: %s"
+msgstr "Pobrano ustawienia: %s"
+
+#: views/admin/pages/action-logger-mu-status.phtml:192
+msgid "Event collection"
+msgstr "Zbieranie zdarzeń"
+
+#: views/admin/pages/action-logger-mu-status.phtml:199
+#, php-format
+msgid "WooCommerce stock: %1$s · Order status: %2$s"
+msgstr "Stan magazynowy WooCommerce: %1$s · Status zamówienia: %2$s"
+
+#: views/admin/pages/action-logger-mu-status.phtml:211
+#, php-format
+msgid "Excluded roles: %1$s · Excluded contexts: %2$s"
+msgstr "Wykluczone role: %1$s · Wykluczone konteksty: %2$s"
+
+#: views/admin/pages/action-logger-mu-status.phtml:224
+#, php-format
+msgid "Disabled categories: %1$s · Disabled actions: %2$s"
+msgstr "Wyłączone kategorie: %1$s · Wyłączone akcje: %2$s"
+
+#: views/admin/pages/action-logger-mu-status.phtml:243
+msgid "Remote updates"
+msgstr "Zdalne aktualizacje"
+
+#: views/admin/pages/action-logger-mu-status.phtml:246
+msgid "Enabled"
+msgstr "Włączone"
+
+#: views/admin/pages/action-logger-mu-status.phtml:247
+msgid "Updates can be triggered from the Netivo Action Logger dashboard."
+msgstr "Aktualizacje można uruchamiać z poziomu panelu Netivo Action Logger."
+
+#: views/admin/pages/action-logger-mu-status.phtml:249
+msgid "Disabled in wp-config.php"
+msgstr "Wyłączone w wp-config.php"
+
+#: views/admin/pages/action-logger-mu-status.phtml:250
+msgid "is set to false."
+msgstr "ma wartość false."
+
+#: views/admin/pages/action-logger-mu-status.phtml:252
+msgid "Unavailable"
+msgstr "Niedostępne"
+
+#: views/admin/pages/action-logger-mu-status.phtml:253
+msgid "File modifications are disallowed or the module is inactive."
+msgstr "Modyfikacja plików jest zablokowana lub moduł jest nieaktywny."
+
+#: views/admin/pages/action-logger-mu-status.phtml:258
+msgid "Module version"
+msgstr "Wersja modułu"
+
+#: views/admin/pages/action-logger-mu-status.phtml:263
+#, php-format
+msgid "— update available: %s"
+msgstr "— dostępna aktualizacja: %s"
+
+#: views/admin/pages/action-logger-mu-status.phtml:265
+msgid "release notes"
+msgstr "informacje o wydaniu"
+
+#: views/admin/pages/action-logger-mu-status.phtml:268
+msgid "up to date"
+msgstr "aktualna"
+
+#: views/admin/pages/action-logger-mu-status.phtml:272
+#, php-format
+msgid "Last checked %s ago."
+msgstr "Ostatnio sprawdzono %s temu."
+
+#: views/admin/pages/action-logger-mu-status.phtml:283
+msgid "Send test ping"
+msgstr "Wyślij testowy sygnał"
+
+#: views/admin/pages/action-logger-mu-status.phtml:286
+msgid "Send queued events now"
+msgstr "Wyślij kolejkę teraz"
+
+#: views/admin/pages/action-logger-mu-status.phtml:289
+msgid "Check for updates"
+msgstr "Sprawdź aktualizacje"
+
+#: views/admin/pages/action-logger-mu-status.phtml:291
+msgid "This will replace the plugin files on this site from the latest release. Continue?"
+msgstr "Spowoduje to zastąpienie plików wtyczki na tej stronie najnowszym wydaniem. Kontynuować?"
+
+#: views/admin/pages/action-logger-mu-status.phtml:292
+msgid "Update now"
+msgstr "Aktualizuj teraz"
