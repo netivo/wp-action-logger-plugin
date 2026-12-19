@@ -125,6 +125,7 @@ if ( ! class_exists( 'wpdb' ) ) {
 	 */
 	class wpdb {
 		public string $prefix = 'wp_';
+		public string $options = 'wp_options';
 		public string $last_error = '';
 		public string $last_query = '';
 		/** @var string[] */
@@ -173,6 +174,10 @@ if ( ! class_exists( 'wpdb' ) ) {
 
 		public function get_charset_collate(): string {
 			return 'DEFAULT CHARACTER SET utf8mb4';
+		}
+
+		public function esc_like( string $text ): string {
+			return addcslashes( $text, '_%\\' );
 		}
 	}
 }

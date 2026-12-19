@@ -164,7 +164,9 @@ exactly (loader file + plugin directory).
   is `false` or `DISALLOW_FILE_MODS` blocks updates). When a superadmin queues an
   update from the panel, the plugin learns about it from the `X-Netivo-Update-Requested: 1`
   response header, a 5-minute WP-Cron check, or an HMAC-signed wake nudge to
-  `/wp-json/netivo-action-logger-mu/v1/remote-update/wake`, pulls the command
+  `/wp-json/netivo-action-logger-mu/v1/remote-update/wake` (with durable,
+  cache-independent replay protection via `Update\NonceStore` using atomic
+  `INSERT IGNORE` claims in `wp_options` after HMAC verification), pulls the command
   from `GET /api/v1/ingest/plugin-update`, runs `Updater::apply_remote()`, and
   posts the outcome to `POST /api/v1/ingest/plugin-update/report`.
 - **Every update attempt is logged**: whether it succeeds or fails, an audit
@@ -226,9 +228,13 @@ exactly (loader file + plugin directory).
 | `netivo_action_logger_mu_tracked_options` | Options (name => severity) the settings listener logs |
 | `netivo_action_logger_mu_allowed_domains` | Email domains allowed to see this module's admin UI |
 | `netivo_action_logger_mu_vitals_should_load` | Return `false` to skip the Web Vitals collector on a front-end request |
+| `netivo_action_logger_mu_skip_vitals_for_bot` | `(bool $skip, ?string $bot_slug)` — return `false` to measure Web Vitals for an identified bot |
+| `netivo_action_logger_mu_bot_signatures` | Extend or adjust the UA fragment => bot slug map used by `Vitals\BotClassifier` |
+| `netivo_action_logger_mu_skip_slow_request_for_bot` | `(bool $skip, ?string $bot_slug)` — return `false` to log non-5xx front-end slow requests for bots |
 | `netivo_action_logger_mu_admin_js_errors_should_load` | Return `false` to skip browser JS error capture on a `wp-admin` screen |
 | `netivo_action_logger_mu_file_integrity_paths` | Customize file paths hashed by `Security\FileIntegrityMonitor` |
-| `netivo_action_logger_mu_allowed_upload_php_paths` | Relative upload paths exempt from suspicious `.php`/`.phtml`/`.phar` upload detection |
+| `netivo_action_logger_mu_allowed_upload_php_paths` | Relative upload paths exempt from suspicious PHP upload detection |
+| `netivo_action_logger_mu_allowed_theme_php_paths` | Relative active-theme PHP paths exempt from webshell heuristic alerts (`suspicious_theme_file`) |
 | `netivo_action_logger_mu_mail_failed_severity` | Customize severity assigned to `mail_send_failed` events |
 | `netivo_action_logger_mu_ignored_http_hosts` | Hostnames excluded from `HttpFailureListener` logging |
 | `netivo_action_logger_mu_tracked_rest_4xx_statuses` | REST 4xx status codes logged as warnings (default `[401, 403, 429]`; `404` excluded) |

@@ -39,6 +39,7 @@ if ( ! defined( 'NETIVO_ACTION_LOGGER_MU_LOADER_FILE' ) ) {
 require_once __DIR__ . '/src/Config.php';
 
 require_once __DIR__ . '/src/Payload/Redactor.php';
+require_once __DIR__ . '/src/Payload/SqlNormalizer.php';
 require_once __DIR__ . '/src/Payload/Actor.php';
 require_once __DIR__ . '/src/Payload/EventPayload.php';
 require_once __DIR__ . '/src/Payload/PathSanitizer.php';
@@ -87,11 +88,13 @@ require_once __DIR__ . '/src/ErrorLog/EndpointFailureMonitor.php';
 require_once __DIR__ . '/src/Cli/ErrorLogCommand.php';
 
 require_once __DIR__ . '/src/Vitals/RemoteConfig.php';
+require_once __DIR__ . '/src/Vitals/BotClassifier.php';
 require_once __DIR__ . '/src/Vitals/Collector.php';
 require_once __DIR__ . '/src/Cli/VitalsCommand.php';
 
 require_once __DIR__ . '/src/Update/ReleaseClient.php';
 require_once __DIR__ . '/src/Update/Updater.php';
+require_once __DIR__ . '/src/Update/NonceStore.php';
 require_once __DIR__ . '/src/Update/RemoteUpdater.php';
 
 require_once __DIR__ . '/src/Access/Guard.php';

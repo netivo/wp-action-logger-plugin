@@ -68,12 +68,39 @@ class SettingsListener extends AbstractListener {
 	];
 
 	/**
+	 * Tracks nested `activate_plugin` -> `activated_plugin` execution to suppress activation noise.
+	 *
+	 * @var int
+	 */
+	private int $activating_depth = 0;
+
+	/**
 	 * Hooks the listener into WordPress.
 	 *
 	 * @return void
 	 */
 	public function register(): void {
+		$this->on( 'activate_plugin', 'plugin_activating', 1, 0 );
+		$this->on( 'activated_plugin', 'plugin_activated', 999, 0 );
 		$this->on( 'updated_option', 'option_updated', 10, 3 );
+	}
+
+	/**
+	 * Marks entry into plugin activation so routine option writes are suppressed.
+	 *
+	 * @return void
+	 */
+	public function plugin_activating(): void {
+		++$this->activating_depth;
+	}
+
+	/**
+	 * Marks exit from plugin activation.
+	 *
+	 * @return void
+	 */
+	public function plugin_activated(): void {
+		$this->activating_depth = max( 0, $this->activating_depth - 1 );
 	}
 
 	/**
@@ -86,6 +113,10 @@ class SettingsListener extends AbstractListener {
 	 * @return void
 	 */
 	public function option_updated( string $option, mixed $old_value, mixed $value ): void {
+		if ( $this->activating_depth > 0 && ! isset( self::ALWAYS_TRACKED[ $option ] ) ) {
+			return;
+		}
+
 		// Filters the options tracked by the Action Logger MU, as option name =>
 		// severity (netivo_action_logger_mu_tracked_options); not documented
 		// inline with a @param tag, since the result is validated below rather

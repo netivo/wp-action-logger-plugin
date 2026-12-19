@@ -67,17 +67,27 @@ class RemoteUpdater {
 	public const REST_ROUTE = '/remote-update/wake';
 
 	/**
+	 * Durable database nonce store for wake replay protection.
+	 *
+	 * @var NonceStore
+	 */
+	private readonly NonceStore $nonce_store;
+
+	/**
 	 * RemoteUpdater constructor.
 	 *
-	 * @param Config  $config  Module configuration.
-	 * @param Client  $client  Ingestion API client.
-	 * @param Updater $updater Self-updater instance.
+	 * @param Config          $config      Module configuration.
+	 * @param Client          $client      Ingestion API client.
+	 * @param Updater         $updater     Self-updater instance.
+	 * @param NonceStore|null $nonce_store Optional durable nonce store (defaults to a new instance).
 	 */
 	public function __construct(
 		private readonly Config $config,
 		private readonly Client $client,
-		private readonly Updater $updater
+		private readonly Updater $updater,
+		?NonceStore $nonce_store = null
 	) {
+		$this->nonce_store = $nonce_store ?? new NonceStore();
 	}
 
 	/**
@@ -183,6 +193,32 @@ class RemoteUpdater {
 			return false;
 		}
 
+		$api_key = $this->config->api_key();
+		if ( '' === $api_key ) {
+			return false;
+		}
+
+		// Verify HMAC before touching storage so unauthenticated requests never write to the DB.
+		$expected   = hash_hmac( 'sha256', $request_id, hash( 'sha256', $api_key ) );
+		$candidates = array_slice( explode( ',', $signature ), 0, 10 );
+		$matched    = false;
+
+		foreach ( $candidates as $candidate ) {
+			$trimmed = strtolower( trim( $candidate ) );
+			if ( '' !== $trimmed && hash_equals( $expected, $trimmed ) ) {
+				$matched = true;
+				break;
+			}
+		}
+
+		if ( ! $matched ) {
+			return false;
+		}
+
+		if ( $this->nonce_store->is_available() ) {
+			return $this->nonce_store->claim( 'wake', $request_id, self::SEEN_WAKES_TTL );
+		}
+
 		if ( function_exists( 'get_transient' ) ) {
 			$seen = get_transient( self::SEEN_WAKES_TRANSIENT );
 			if ( is_array( $seen ) && in_array( $request_id, $seen, true ) ) {
@@ -190,22 +226,7 @@ class RemoteUpdater {
 			}
 		}
 
-		$api_key = $this->config->api_key();
-		if ( '' === $api_key ) {
-			return false;
-		}
-
-		$expected   = hash_hmac( 'sha256', $request_id, hash( 'sha256', $api_key ) );
-		$candidates = array_slice( explode( ',', $signature ), 0, 10 );
-
-		foreach ( $candidates as $candidate ) {
-			$trimmed = strtolower( trim( $candidate ) );
-			if ( '' !== $trimmed && hash_equals( $expected, $trimmed ) ) {
-				return true;
-			}
-		}
-
-		return false;
+		return true;
 	}
 
 	/**
@@ -219,7 +240,7 @@ class RemoteUpdater {
 	public function handle_wake( WP_REST_Request $request ): WP_REST_Response {
 		$raw_id     = $request->get_header( 'X-Netivo-Update-Request' );
 		$request_id = is_string( $raw_id ) ? strtolower( trim( $raw_id ) ) : '';
-		if ( 1 === preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $request_id ) && function_exists( 'get_transient' ) ) {
+		if ( ! $this->nonce_store->is_available() && 1 === preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $request_id ) && function_exists( 'get_transient' ) ) {
 			$seen = get_transient( self::SEEN_WAKES_TRANSIENT );
 			$seen = is_array( $seen ) ? array_values( array_filter( $seen, 'is_string' ) ) : [];
 			if ( ! in_array( $request_id, $seen, true ) ) {

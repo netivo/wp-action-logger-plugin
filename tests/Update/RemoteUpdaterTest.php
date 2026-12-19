@@ -9,6 +9,7 @@ use Mockery;
 use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Tests\TestCase;
 use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Update\NonceStore;
 use Netivo\ActionLoggerMU\Update\RemoteUpdater;
 use Netivo\ActionLoggerMU\Update\Updater;
 use WP_REST_Request;
@@ -182,5 +183,41 @@ final class RemoteUpdaterTest extends TestCase {
 		self::assertSame( [ $request_id ], $stored['nt_mu_action_logger_seen_wakes']['value'] );
 		self::assertSame( DAY_IN_SECONDS, $stored['nt_mu_action_logger_seen_wakes']['ttl'] );
 		self::assertArrayHasKey( 'nt_mu_action_logger_wake_lock', $stored );
+	}
+
+	public function test_verify_wake_request_uses_durable_nonce_store_only_after_hmac_passes(): void {
+		$request_id = '550e8400-e29b-41d4-a716-446655440000';
+		$valid_sig  = hash_hmac( 'sha256', $request_id, hash( 'sha256', self::KEY ) );
+
+		$updater = Mockery::mock( Updater::class );
+		$updater->shouldReceive( 'can_apply_remote' )->andReturn( true );
+
+		$store = Mockery::mock( NonceStore::class );
+		$store->shouldReceive( 'is_available' )->andReturn( true );
+		$store->shouldReceive( 'claim' )->once()->with( 'wake', $request_id, RemoteUpdater::SEEN_WAKES_TTL )->andReturn( true );
+		$store->shouldReceive( 'claim' )->once()->with( 'wake', $request_id, RemoteUpdater::SEEN_WAKES_TTL )->andReturn( false );
+
+		$remote = new RemoteUpdater( $this->config, Mockery::mock( Client::class ), $updater, $store );
+
+		// Bad HMAC must never call claim().
+		self::assertFalse(
+			$remote->verify_wake_request(
+				new WP_REST_Request(
+					[
+						'X-Netivo-Update-Request' => $request_id,
+						'X-Netivo-Wake-Signature' => str_repeat( '0', 64 ),
+					]
+				)
+			)
+		);
+
+		$valid_req = new WP_REST_Request(
+			[
+				'X-Netivo-Update-Request' => $request_id,
+				'X-Netivo-Wake-Signature' => $valid_sig,
+			]
+		);
+		self::assertTrue( $remote->verify_wake_request( $valid_req ) );
+		self::assertFalse( $remote->verify_wake_request( $valid_req ) );
 	}
 }
