@@ -8,6 +8,7 @@
 namespace Netivo\ActionLoggerMU\Transport;
 
 use Netivo\ActionLoggerMU\Config;
+use Netivo\ActionLoggerMU\Performance\HookProfiler;
 use Netivo\ActionLoggerMU\Performance\MemoryProfilerRemoteConfig;
 use Netivo\ActionLoggerMU\Plugin;
 use Throwable;
@@ -152,6 +153,27 @@ class Client {
 	 */
 	public function fetch_memory_profiler_config(): array {
 		return $this->get_json( $this->config->memory_profiler_config_endpoint() );
+	}
+
+	/**
+	 * Claims a pending on-demand hook profile request from the API.
+	 * Only called from WP-Cron, never while rendering a page.
+	 *
+	 * @return array{status: int, body: array<mixed>|null, error: string}
+	 */
+	public function claim_hook_profile(): array {
+		return $this->get_json( $this->config->hook_profile_endpoint() );
+	}
+
+	/**
+	 * Reports the result of an on-demand loopback hook profile run back to the API.
+	 *
+	 * @param array<string, mixed> $payload Serialized hook profile report payload.
+	 *
+	 * @return DeliveryResult
+	 */
+	public function report_hook_profile( array $payload ): DeliveryResult {
+		return $this->post_json( $this->config->hook_profile_report_endpoint(), $payload );
 	}
 
 	/**
@@ -356,6 +378,7 @@ class Client {
 		$this->maybe_signal_remote_update( $response );
 		$this->maybe_signal_collection_config_version( $response );
 		$this->maybe_signal_memory_config_version( $response );
+		$this->maybe_signal_hook_profile( $response );
 
 		$code  = (int) wp_remote_retrieve_response_code( $response );
 		$error = '';
@@ -481,6 +504,28 @@ class Client {
 		$header = wp_remote_retrieve_header( $response, 'x-netivo-update-requested' );
 		if ( is_string( $header ) && '1' === trim( $header ) ) {
 			do_action( 'netivo_action_logger_mu_remote_update_requested' );
+		}
+	}
+
+	/**
+	 * Notifies HookProfiler when the API flags a pending on-demand profile request.
+	 *
+	 * @param array<mixed> $response Raw `wp_remote_*` response array.
+	 *
+	 * @return void
+	 */
+	private function maybe_signal_hook_profile( array $response ): void {
+		if ( ! function_exists( 'wp_remote_retrieve_header' ) || ! function_exists( 'do_action' ) ) {
+			return;
+		}
+
+		try {
+			$header = wp_remote_retrieve_header( $response, 'x-netivo-hook-profile-requested' );
+			if ( is_string( $header ) && '1' === trim( $header ) ) {
+				do_action( HookProfiler::REQUESTED_SIGNAL_HOOK );
+			}
+		} catch ( Throwable $e ) {
+			unset( $e );
 		}
 	}
 

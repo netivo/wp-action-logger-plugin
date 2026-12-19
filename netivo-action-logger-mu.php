@@ -76,6 +76,8 @@ require_once __DIR__ . '/src/Health/PendingUpdatesCollector.php';
 require_once __DIR__ . '/src/Health/CronMonitor.php';
 require_once __DIR__ . '/src/Performance/PageCacheStatusNormalizer.php';
 require_once __DIR__ . '/src/Performance/ExternalCallCollector.php';
+require_once __DIR__ . '/src/Performance/SqlExplainRunner.php';
+require_once __DIR__ . '/src/Performance/HookProfiler.php';
 require_once __DIR__ . '/src/Performance/SlowRequestMonitor.php';
 require_once __DIR__ . '/src/Performance/ResourcePressureMonitor.php';
 require_once __DIR__ . '/src/Performance/MemoryProfilerRemoteConfig.php';
