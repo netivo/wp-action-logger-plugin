@@ -78,6 +78,7 @@ require_once __DIR__ . '/src/ErrorLog/FileScanner.php';
 require_once __DIR__ . '/src/ErrorLog/FileTailer.php';
 require_once __DIR__ . '/src/ErrorLog/LogParser.php';
 require_once __DIR__ . '/src/ErrorLog/ErrorCollector.php';
+require_once __DIR__ . '/src/ErrorLog/FatalContextCollector.php';
 require_once __DIR__ . '/src/ErrorLog/EmergencyFatalReporter.php';
 require_once __DIR__ . '/src/ErrorLog/RuntimeInterceptor.php';
 require_once __DIR__ . '/src/ErrorLog/DatabaseErrorMonitor.php';

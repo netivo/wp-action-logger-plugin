@@ -14,6 +14,7 @@ use Netivo\ActionLoggerMU\ErrorLog\DatabaseErrorMonitor;
 use Netivo\ActionLoggerMU\ErrorLog\EmergencyFatalReporter;
 use Netivo\ActionLoggerMU\ErrorLog\EndpointFailureMonitor;
 use Netivo\ActionLoggerMU\ErrorLog\ErrorCollector;
+use Netivo\ActionLoggerMU\ErrorLog\FatalContextCollector;
 use Netivo\ActionLoggerMU\ErrorLog\FileScanner;
 use Netivo\ActionLoggerMU\ErrorLog\FileTailer;
 use Netivo\ActionLoggerMU\ErrorLog\LogParser;
@@ -208,6 +209,13 @@ class Plugin {
 	private ?EmergencyFatalReporter $emergency_reporter = null;
 
 	/**
+	 * Zero-overhead fatal diagnostic context collector (active hooks, DB state, outbound HTTP).
+	 *
+	 * @var FatalContextCollector|null
+	 */
+	private ?FatalContextCollector $fatal_context = null;
+
+	/**
 	 * Cached remote memory profiler settings from the dashboard, refreshed by WP-Cron.
 	 *
 	 * @var MemoryProfilerRemoteConfig|null
@@ -248,7 +256,10 @@ class Plugin {
 				return;
 			}
 
-			$this->emergency_reporter = new EmergencyFatalReporter( $early_config );
+			$this->fatal_context = new FatalContextCollector( $early_config->endpoint() );
+			$this->fatal_context->register();
+
+			$this->emergency_reporter = new EmergencyFatalReporter( $early_config, null, null, null, $this->fatal_context );
 			$this->emergency_reporter->register_early();
 		} catch ( Throwable $e ) {
 			unset( $e );
@@ -359,8 +370,12 @@ class Plugin {
 				$this->file_integrity->unschedule();
 			}
 
+			$this->fatal_context ??= new FatalContextCollector();
+			$this->fatal_context->set_excluded_endpoint( $config->endpoint() );
+			$this->fatal_context->register();
+
 			if ( null === $this->emergency_reporter ) {
-				$this->emergency_reporter = new EmergencyFatalReporter( $config );
+				$this->emergency_reporter = new EmergencyFatalReporter( $config, null, null, null, $this->fatal_context );
 			} else {
 				$this->emergency_reporter->update_config( $config );
 			}
@@ -374,7 +389,8 @@ class Plugin {
 				$this->error_dispatcher,
 				[ [ $this->error_dispatcher, 'flush_to_queue' ], [ $this->dispatcher, 'flush_to_queue' ] ],
 				$this->emergency_reporter,
-				$config->capture_runtime_errors()
+				$config->capture_runtime_errors(),
+				$this->fatal_context
 			) )->register();
 
 			if ( $config->capture_db_errors() ) {
