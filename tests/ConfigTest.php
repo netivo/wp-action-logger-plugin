@@ -251,6 +251,35 @@ final class ConfigTest extends TestCase {
 		self::assertSame( 85, Config::from_array( [ 'memory_warn_percent' => '85' ] )->memory_warn_percent() );
 	}
 
+	public function test_file_integrity_and_http_failures_default_true_and_can_be_disabled(): void {
+		$defaults = Config::from_array( [] );
+		self::assertTrue( $defaults->file_integrity_enabled() );
+		self::assertTrue( $defaults->http_failures_enabled() );
+
+		self::assertFalse( Config::from_array( [ 'file_integrity_enabled' => false ] )->file_integrity_enabled() );
+		self::assertFalse( Config::from_array( [ 'file_integrity_enabled' => 'false' ] )->file_integrity_enabled() );
+		self::assertFalse( Config::from_array( [ 'file_integrity_enabled' => '0' ] )->file_integrity_enabled() );
+
+		self::assertFalse( Config::from_array( [ 'http_failures_enabled' => false ] )->http_failures_enabled() );
+		self::assertFalse( Config::from_array( [ 'http_failures_enabled' => 'false' ] )->http_failures_enabled() );
+		self::assertFalse( Config::from_array( [ 'http_failures_enabled' => '0' ] )->http_failures_enabled() );
+
+		Filters\expectApplied( 'netivo_action_logger_mu_config' )
+			->once()
+			->andReturnUsing(
+				static function ( array $config ): array {
+					$config['file_integrity_enabled'] = false;
+					$config['http_failures_enabled']  = false;
+
+					return $config;
+				}
+			);
+
+		$loaded = Config::load();
+		self::assertTrue( $loaded->file_integrity_enabled() );
+		self::assertFalse( $loaded->http_failures_enabled() );
+	}
+
 	public function test_memory_profiler_config_keys_and_endpoints(): void {
 		$defaults = Config::from_array( [ 'api_url' => 'https://logger.example' ] );
 		self::assertNull( $defaults->memory_profiler_mode() );
