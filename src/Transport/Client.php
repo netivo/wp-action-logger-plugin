@@ -194,7 +194,7 @@ class Client {
 	 * @param array<string, mixed> $result     Structured result map.
 	 * @param string               $error      Error message on failure.
 	 *
-	 * @return bool True when accepted (HTTP 2xx).
+	 * @return bool True when no retry is needed (accepted, or permanently rejected).
 	 */
 	public function report_remote_command( string $request_id, bool $success, array $result = [], string $error = '' ): bool {
 		$payload = [
@@ -210,7 +210,26 @@ class Client {
 
 		$delivery = $this->post_json( $this->config->remote_command_report_endpoint(), $payload );
 
-		return $delivery->is_delivered();
+		return self::is_terminal_report_code( $delivery->code() );
+	}
+
+	/**
+	 * True when a report HTTP code means no retry is needed: 2xx, or any 4xx
+	 * except transient/auth failures (401, 403, 408, 429).
+	 *
+	 * @param int|null $code HTTP status code, or null for transport failure.
+	 *
+	 * @return bool
+	 */
+	private static function is_terminal_report_code( ?int $code ): bool {
+		if ( null === $code ) {
+			return false;
+		}
+		if ( $code >= 200 && $code < 300 ) {
+			return true;
+		}
+
+		return $code >= 400 && $code < 500 && ! in_array( $code, [ 401, 403, 408, 429 ], true );
 	}
 
 	/**
@@ -303,7 +322,7 @@ class Client {
 	 * @param string $new_version Version installed or targeted.
 	 * @param string $error       Failure reason, empty on success.
 	 *
-	 * @return bool True when the API accepted the report (HTTP 2xx).
+	 * @return bool True when no retry is needed (accepted, or permanently rejected).
 	 */
 	public function report_plugin_update( string $request_id, bool $success, string $old_version, string $new_version, string $error = '' ): bool {
 		$body = wp_json_encode(
@@ -343,7 +362,7 @@ class Client {
 
 		$code = (int) wp_remote_retrieve_response_code( $response );
 
-		return $code >= 200 && $code < 300;
+		return self::is_terminal_report_code( $code );
 	}
 
 	/**
