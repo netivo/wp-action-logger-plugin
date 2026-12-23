@@ -557,7 +557,7 @@ final class EmergencyFatalReporter {
 
 		return ErrorPayload::create(
 			'runtime_fatal',
-			E_PARSE === $error['type'] ? 'parse' : 'fatal',
+			in_array( $error['type'], [ E_PARSE, E_COMPILE_ERROR ], true ) ? 'parse' : 'fatal',
 			(string) $error['message'],
 			(string) ( $error['file'] ?? '' ),
 			(int) ( $error['line'] ?? 0 ),

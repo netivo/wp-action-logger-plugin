@@ -80,6 +80,18 @@ class Updater {
 	private const LOCK_TTL = 120;
 
 	/**
+	 * Benign guard rejections that should log as `warning` rather than `critical`.
+	 *
+	 * @var string[]
+	 */
+	private const NON_CRITICAL_FAILURES = [
+		'You are not allowed to update this plugin.',
+		'Remote updates are not allowed on this site.',
+		'Another update is already in progress.',
+		'No newer release is available.',
+	];
+
+	/**
 	 * Updater constructor.
 	 *
 	 * @param Config        $config   Module configuration.
@@ -816,6 +828,7 @@ class Updater {
 		array $extra_metadata = []
 	): array {
 		try {
+			$severity = $success || in_array( $error, self::NON_CRITICAL_FAILURES, true ) ? 'warning' : 'critical';
 			$metadata = array_merge( $extra_metadata, array_filter( [ 'error' => $error ] ) );
 			$event    = EventPayload::create(
 				'system',
@@ -833,7 +846,7 @@ class Updater {
 					],
 				],
 				$metadata,
-				$success ? 'warning' : 'critical'
+				$severity
 			);
 
 			$payload = $event->to_array();

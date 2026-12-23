@@ -125,7 +125,7 @@ final class UpdaterTest extends TestCase {
 		$client = Mockery::mock( Client::class );
 		$client->shouldReceive( 'send' )->once()->withArgs(
 			static function ( array $events ): bool {
-				return 'mu_plugin_update_failed' === $events[0]['action'];
+				return 'mu_plugin_update_failed' === $events[0]['action'] && 'warning' === $events[0]['severity'];
 			}
 		)->andReturn( new DeliveryResult( DeliveryResult::DELIVERED ) );
 
@@ -228,7 +228,7 @@ final class UpdaterTest extends TestCase {
 		$client = Mockery::mock( Client::class );
 		$client->shouldReceive( 'send' )->once()->withArgs(
 			static function ( array $events ): bool {
-				return 'mu_plugin_update_failed' === $events[0]['action'];
+				return 'mu_plugin_update_failed' === $events[0]['action'] && 'critical' === $events[0]['severity'];
 			}
 		)->andReturn( new DeliveryResult( DeliveryResult::DELIVERED ) );
 
@@ -278,7 +278,7 @@ final class UpdaterTest extends TestCase {
 		$client = Mockery::mock( Client::class );
 		$client->shouldReceive( 'send' )->once()->withArgs(
 			static function ( array $events ): bool {
-				return 'mu_plugin_update_failed' === $events[0]['action'];
+				return 'mu_plugin_update_failed' === $events[0]['action'] && 'critical' === $events[0]['severity'];
 			}
 		)->andReturn( new DeliveryResult( DeliveryResult::DELIVERED ) );
 
