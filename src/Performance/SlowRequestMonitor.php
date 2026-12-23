@@ -8,6 +8,7 @@
 namespace Netivo\ActionLoggerMU\Performance;
 
 use Netivo\ActionLoggerMU\Config;
+use Netivo\ActionLoggerMU\Payload\ErrorPayload;
 use Netivo\ActionLoggerMU\Payload\SqlNormalizer;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\RequestFinisher;
@@ -178,6 +179,7 @@ class SlowRequestMonitor {
 		$status_code = is_int( $status_raw ) && $status_raw >= 100 && $status_raw <= 599 ? $status_raw : null;
 
 		$sample = [
+			'sample_id'      => ErrorPayload::uuid4_string(),
 			'url_path'       => substr( $url_path, 0, 500 ),
 			'http_method'    => substr( $method, 0, 16 ),
 			'context'        => $context,

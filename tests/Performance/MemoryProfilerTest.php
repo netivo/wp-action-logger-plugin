@@ -134,6 +134,7 @@ final class MemoryProfilerTest extends TestCase {
 		// Above threshold -> dispatched with plugin deltas, timings, l10n, and WP_Query summary.
 		$profile = $profiler->record( 78 * 1048576, 80 * 1048576, '100M', 1002.0 );
 		self::assertNotNull( $profile );
+		self::assertMatchesRegularExpression( '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $profile['profile_id'] );
 		self::assertSame( '/wp-json/wc/v3/orders', $profile['url_path'] );
 		self::assertSame( 'pressure', $profile['trigger_reason'] );
 		self::assertSame( 'wp-mu-plugin', $profile['client_package'] );

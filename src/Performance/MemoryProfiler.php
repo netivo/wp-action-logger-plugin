@@ -8,6 +8,7 @@
 namespace Netivo\ActionLoggerMU\Performance;
 
 use Netivo\ActionLoggerMU\Config;
+use Netivo\ActionLoggerMU\Payload\ErrorPayload;
 use Netivo\ActionLoggerMU\Payload\Redactor;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\RequestFinisher;
@@ -564,6 +565,7 @@ class MemoryProfiler {
 		$phases          = $this->collect_phases( $peak_bytes, $now );
 
 		return [
+			'profile_id'             => ErrorPayload::uuid4_string(),
 			'url_path'               => substr( Redactor::mask_credentials( $url_path ), 0, 500 ),
 			'http_method'            => substr( $method, 0, 16 ),
 			'context'                => $context,
