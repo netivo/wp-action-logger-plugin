@@ -74,6 +74,7 @@ final class EventFilterTest extends TestCase {
 		self::assertTrue( $filter->should_log( self::event( 'system', 'suspicious_theme_file', 'warning' ), 'cron' ) );
 		self::assertTrue( $filter->should_log( self::event( 'user', 'user_super_admin_granted', 'warning' ), 'cron' ) );
 		self::assertTrue( $filter->should_log( self::event( 'settings', 'option_updated', 'critical', [ 'slug' => 'siteurl' ] ), 'cron' ) );
+		self::assertTrue( $filter->should_log( self::event( 'settings', 'option_updated', 'info', [ 'slug' => 'theme_options.action_logger_api_url' ] ), 'cron' ) );
 		self::assertTrue( $filter->should_log( self::event( 'woocommerce', 'payment_gateway_option_changed_oob', 'critical' ), 'cron' ) );
 	}
 

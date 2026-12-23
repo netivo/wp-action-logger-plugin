@@ -9,9 +9,11 @@ namespace Netivo\ActionLoggerMU\Remote;
 
 use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Transport\PendingReportBuffer;
 use Netivo\ActionLoggerMU\Transport\QueueWorker;
 use Netivo\ActionLoggerMU\Transport\RequestFinisher;
 use Netivo\ActionLoggerMU\Update\NonceStore;
+use Netivo\ActionLoggerMU\Update\RemoteUpdater;
 use Throwable;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -269,8 +271,11 @@ class CommandRunner {
 		add_action(
 			'shutdown',
 			function (): void {
-				RequestFinisher::finish();
-				$this->run();
+				if ( RequestFinisher::finish() ) {
+					$this->run();
+				} else {
+					$this->schedule_immediate();
+				}
 			},
 			99
 		);
@@ -289,6 +294,7 @@ class CommandRunner {
 		}
 
 		try {
+			$this->flush_pending_reports();
 			$response = $this->client->claim_remote_command();
 			if ( $response['status'] < 200 || $response['status'] >= 300 || ! is_array( $response['body'] ) ) {
 				return false;
@@ -308,12 +314,21 @@ class CommandRunner {
 			}
 
 			$outcome = $this->executor->execute( $action, $params );
-			$this->client->report_remote_command(
-				$request_id,
-				$outcome['success'],
-				$outcome['result'],
-				$outcome['error']
+			$report  = [
+				'request_id' => $request_id,
+				'success'    => $outcome['success'],
+				'result'     => $outcome['result'],
+				'error'      => $outcome['error'],
+			];
+			$sent    = $this->client->report_remote_command(
+				$report['request_id'],
+				$report['success'],
+				$report['result'],
+				$report['error']
 			);
+			if ( ! $sent ) {
+				( new PendingReportBuffer( RemoteUpdater::PENDING_REPORTS_OPTION, RemoteUpdater::PENDING_REPORTS_CAP ) )->push( $report, 'remote_command' );
+			}
 
 			return true;
 		} catch ( Throwable $e ) {
@@ -321,5 +336,24 @@ class CommandRunner {
 
 			return false;
 		}
+	}
+
+	/**
+	 * Retries buffered remote-command completion reports. Never throws.
+	 *
+	 * @return int Number of reports cleared.
+	 */
+	public function flush_pending_reports(): int {
+		$buffer = new PendingReportBuffer( RemoteUpdater::PENDING_REPORTS_OPTION, RemoteUpdater::PENDING_REPORTS_CAP );
+
+		return $buffer->flush(
+			fn ( array $payload ): bool => $this->client->report_remote_command(
+				is_string( $payload['request_id'] ?? null ) ? $payload['request_id'] : '',
+				(bool) ( $payload['success'] ?? false ),
+				is_array( $payload['result'] ?? null ) ? $payload['result'] : [],
+				is_string( $payload['error'] ?? null ) ? $payload['error'] : ''
+			),
+			'remote_command'
+		);
 	}
 }

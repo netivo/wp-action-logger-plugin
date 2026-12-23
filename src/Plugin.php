@@ -387,6 +387,11 @@ class Plugin {
 			$this->error_dispatcher = new ErrorDispatcher( $config, $this->error_queue, $this->client, $this->status );
 			$cron_monitor           = new CronMonitor( $this->client, $this->error_dispatcher );
 			$this->worker->after_run( [ $cron_monitor, 'run' ] );
+			$client = $this->client;
+			$this->worker->after_run( static fn () => SlowRequestMonitor::flush_pending( $client ) );
+			$this->worker->after_run( static fn () => MemoryProfiler::flush_pending( $client ) );
+			$this->worker->after_run( static fn () => HookProfiler::flush_pending( $client ) );
+			$this->worker->after_run( [ $this->remote_updater, 'flush_pending_reports' ] );
 
 			foreach ( $this->listeners( $this->dispatcher, $config ) as $listener ) {
 				$listener->register();
@@ -449,6 +454,7 @@ class Plugin {
 			$this->command_runner = new CommandRunner( $config, $this->client, $command_executor );
 			$this->command_runner->register();
 			$this->command_runner->schedule();
+			$this->worker->after_run( [ $this->command_runner, 'flush_pending_reports' ] );
 			$this->boot_admin();
 		} catch ( Throwable $e ) {
 			// The host site must never break because of audit logging.

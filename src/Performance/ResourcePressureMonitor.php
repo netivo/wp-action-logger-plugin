@@ -9,6 +9,7 @@ namespace Netivo\ActionLoggerMU\Performance;
 
 use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Payload\ErrorPayload;
+use Netivo\ActionLoggerMU\Transport\AtomicCounter;
 use Netivo\ActionLoggerMU\Transport\ErrorSink;
 use Throwable;
 
@@ -296,21 +297,7 @@ final class ResourcePressureMonitor {
 	 * @return bool
 	 */
 	private function consume_rate_cap(): bool {
-		if ( ! function_exists( 'get_transient' ) || ! function_exists( 'set_transient' ) ) {
-			return true;
-		}
-
-		try {
-			$recent = (int) get_transient( self::RATE_CAP_TRANSIENT );
-			if ( $recent >= self::RATE_CAP_LIMIT ) {
-				return false;
-			}
-			set_transient( self::RATE_CAP_TRANSIENT, $recent + 1, self::RATE_CAP_WINDOW_SECONDS );
-		} catch ( Throwable $e ) {
-			unset( $e );
-		}
-
-		return true;
+		return AtomicCounter::increment( self::RATE_CAP_TRANSIENT, self::RATE_CAP_WINDOW_SECONDS ) <= self::RATE_CAP_LIMIT;
 	}
 
 	/**

@@ -116,12 +116,13 @@ class Client {
 	 * Sends audit events and sorts their keys by outcome. When the API rejects a
 	 * batch, it is bisected so that only the events it actually refuses are given up.
 	 *
-	 * @param array<int|string, array<string, mixed>|object> $events Serialized events keyed by caller ID.
+	 * @param array<int|string, array<string, mixed>|object> $events   Serialized events keyed by caller ID.
+	 * @param int|null                                       $deadline Optional Unix timestamp deadline for background bisection.
 	 *
 	 * @return array{delivered: array<int, int|string>, failed: array<int, int|string>, rejected: array<int, int|string>, result: DeliveryResult}
 	 */
-	public function deliver( array $events ): array {
-		return $this->deliver_with( $events, [ $this, 'send' ] );
+	public function deliver( array $events, ?int $deadline = null ): array {
+		return $this->deliver_with( $events, [ $this, 'send' ], $deadline );
 	}
 
 	/**
@@ -193,7 +194,7 @@ class Client {
 	 * @param array<string, mixed> $result     Structured result map.
 	 * @param string               $error      Error message on failure.
 	 *
-	 * @return bool True when accepted (HTTP 2xx).
+	 * @return bool True when no retry is needed (accepted, or permanently rejected).
 	 */
 	public function report_remote_command( string $request_id, bool $success, array $result = [], string $error = '' ): bool {
 		$payload = [
@@ -209,7 +210,26 @@ class Client {
 
 		$delivery = $this->post_json( $this->config->remote_command_report_endpoint(), $payload );
 
-		return $delivery->is_delivered();
+		return self::is_terminal_report_code( $delivery->code() );
+	}
+
+	/**
+	 * True when a report HTTP code means no retry is needed: 2xx, or any 4xx
+	 * except transient/auth failures (401, 403, 408, 429).
+	 *
+	 * @param int|null $code HTTP status code, or null for transport failure.
+	 *
+	 * @return bool
+	 */
+	private static function is_terminal_report_code( ?int $code ): bool {
+		if ( null === $code ) {
+			return false;
+		}
+		if ( $code >= 200 && $code < 300 ) {
+			return true;
+		}
+
+		return $code >= 400 && $code < 500 && ! in_array( $code, [ 401, 403, 408, 429 ], true );
 	}
 
 	/**
@@ -302,7 +322,7 @@ class Client {
 	 * @param string $new_version Version installed or targeted.
 	 * @param string $error       Failure reason, empty on success.
 	 *
-	 * @return bool True when the API accepted the report (HTTP 2xx).
+	 * @return bool True when no retry is needed (accepted, or permanently rejected).
 	 */
 	public function report_plugin_update( string $request_id, bool $success, string $old_version, string $new_version, string $error = '' ): bool {
 		$body = wp_json_encode(
@@ -342,19 +362,20 @@ class Client {
 
 		$code = (int) wp_remote_retrieve_response_code( $response );
 
-		return $code >= 200 && $code < 300;
+		return self::is_terminal_report_code( $code );
 	}
 
 	/**
 	 * Sends error events and sorts their keys by outcome, with the same bisection
 	 * behaviour as deliver().
 	 *
-	 * @param array<int|string, array<string, mixed>|object> $errors Serialized error events keyed by caller ID.
+	 * @param array<int|string, array<string, mixed>|object> $errors   Serialized error events keyed by caller ID.
+	 * @param int|null                                       $deadline Optional Unix timestamp deadline for background bisection.
 	 *
 	 * @return array{delivered: array<int, int|string>, failed: array<int, int|string>, rejected: array<int, int|string>, result: DeliveryResult}
 	 */
-	public function deliver_errors( array $errors ): array {
-		return $this->deliver_with( $errors, [ $this, 'send_errors' ] );
+	public function deliver_errors( array $errors, ?int $deadline = null ): array {
+		return $this->deliver_with( $errors, [ $this, 'send_errors' ], $deadline );
 	}
 
 	/**
@@ -647,10 +668,11 @@ class Client {
 	 *
 	 * @param array<int|string, array<string, mixed>|object> $events Serialized events keyed by caller ID.
 	 * @param callable(array<int|string, array<string, mixed>|object>): DeliveryResult $send Sends one batch.
+	 * @param int|null $deadline Optional Unix timestamp deadline for background bisection.
 	 *
 	 * @return array{delivered: array<int, int|string>, failed: array<int, int|string>, rejected: array<int, int|string>, result: DeliveryResult}
 	 */
-	private function deliver_with( array $events, callable $send ): array {
+	private function deliver_with( array $events, callable $send, ?int $deadline = null ): array {
 		$report = [
 			'delivered' => [],
 			'failed'    => [],
@@ -658,6 +680,13 @@ class Client {
 			'result'    => new DeliveryResult( DeliveryResult::DELIVERED ),
 		];
 		if ( [] === $events ) {
+			return $report;
+		}
+
+		if ( null !== $deadline && time() >= $deadline ) {
+			$report['failed'] = array_keys( $events );
+			$report['result'] = new DeliveryResult( DeliveryResult::RETRY, null, 'Worker time budget exhausted; kept in queue.' );
+
 			return $report;
 		}
 
@@ -687,7 +716,7 @@ class Client {
 
 		$half = intdiv( count( $events ), 2 );
 		foreach ( [ array_slice( $events, 0, $half, true ), array_slice( $events, $half, null, true ) ] as $part ) {
-			$sub = $this->deliver_with( $part, $send );
+			$sub = $this->deliver_with( $part, $send, $deadline );
 
 			$report['delivered'] = array_merge( $report['delivered'], $sub['delivered'] );
 			$report['failed']    = array_merge( $report['failed'], $sub['failed'] );
