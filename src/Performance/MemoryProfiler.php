@@ -11,6 +11,8 @@ use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Payload\ErrorPayload;
 use Netivo\ActionLoggerMU\Payload\Redactor;
 use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Transport\DeliveryResult;
+use Netivo\ActionLoggerMU\Transport\PendingReportBuffer;
 use Netivo\ActionLoggerMU\Transport\RequestFinisher;
 use Netivo\ActionLoggerMU\Vitals\Collector as VitalsCollector;
 use ReflectionObject;
@@ -509,9 +511,29 @@ class MemoryProfiler {
 			$now
 		);
 
-		$this->client->send_memory_profiles( [ $profile ] );
+		$result = $this->client->send_memory_profiles( [ $profile ] );
+		if ( ! $result->is_delivered() && DeliveryResult::REJECTED !== $result->status() ) {
+			( new PendingReportBuffer( 'nt_mu_action_logger_pending_memory_profiles', 50 ) )->push( $profile );
+		}
 
 		return $profile;
+	}
+
+	/**
+	 * Flushes buffered memory-profile snapshots from cron. Never throws.
+	 *
+	 * @param Client $client API client.
+	 *
+	 * @return int Number of snapshots cleared.
+	 */
+	public static function flush_pending( Client $client ): int {
+		return ( new PendingReportBuffer( 'nt_mu_action_logger_pending_memory_profiles', 50 ) )->flush(
+			static function ( array $profile ) use ( $client ): bool {
+				$result = $client->send_memory_profiles( [ $profile ] );
+
+				return $result->is_delivered() || DeliveryResult::REJECTED === $result->status();
+			}
+		);
 	}
 
 	/**

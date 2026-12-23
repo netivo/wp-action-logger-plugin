@@ -9,6 +9,7 @@ namespace Netivo\ActionLoggerMU\Update;
 
 use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Transport\Client;
+use Netivo\ActionLoggerMU\Transport\PendingReportBuffer;
 use Netivo\ActionLoggerMU\Transport\QueueWorker;
 use Netivo\ActionLoggerMU\Transport\RequestFinisher;
 use Throwable;
@@ -275,6 +276,16 @@ class RemoteUpdater {
 	}
 
 	/**
+	 * Shared bounded option buffer for failed plugin-update and remote-command reports.
+	 */
+	public const PENDING_REPORTS_OPTION = 'nt_mu_action_logger_pending_reports';
+
+	/**
+	 * Maximum pending reports retained across plugin updates and remote commands.
+	 */
+	public const PENDING_REPORTS_CAP = 20;
+
+	/**
 	 * Polls the central API for a queued update, applies it, and reports the result.
 	 * Never throws.
 	 *
@@ -282,6 +293,7 @@ class RemoteUpdater {
 	 */
 	public function run(): bool {
 		try {
+			$this->flush_pending_reports();
 			if ( ! $this->updater->can_apply_remote() ) {
 				return false;
 			}
@@ -304,13 +316,23 @@ class RemoteUpdater {
 			$requested_by = isset( $body['requested_by_email'] ) && is_string( $body['requested_by_email'] ) ? $body['requested_by_email'] : '';
 
 			$result = $this->updater->apply_remote( $requested_by );
-			$this->client->report_plugin_update(
-				$request_id,
-				$result['success'],
-				$result['old_version'],
-				$result['new_version'],
-				$result['error']
+			$report = [
+				'request_id'  => $request_id,
+				'success'     => $result['success'],
+				'old_version' => $result['old_version'],
+				'new_version' => $result['new_version'],
+				'error'       => $result['error'],
+			];
+			$sent   = $this->client->report_plugin_update(
+				$report['request_id'],
+				$report['success'],
+				$report['old_version'],
+				$report['new_version'],
+				$report['error']
 			);
+			if ( ! $sent ) {
+				( new PendingReportBuffer( self::PENDING_REPORTS_OPTION, self::PENDING_REPORTS_CAP ) )->push( $report, 'plugin_update' );
+			}
 
 			return $result['success'];
 		} catch ( Throwable $e ) {
@@ -318,5 +340,25 @@ class RemoteUpdater {
 
 			return false;
 		}
+	}
+
+	/**
+	 * Retries buffered plugin-update completion reports. Never throws.
+	 *
+	 * @return int Number of reports cleared.
+	 */
+	public function flush_pending_reports(): int {
+		$buffer = new PendingReportBuffer( self::PENDING_REPORTS_OPTION, self::PENDING_REPORTS_CAP );
+
+		return $buffer->flush(
+			fn ( array $payload ): bool => $this->client->report_plugin_update(
+				is_string( $payload['request_id'] ?? null ) ? $payload['request_id'] : '',
+				(bool) ( $payload['success'] ?? false ),
+				is_string( $payload['old_version'] ?? null ) ? $payload['old_version'] : '',
+				is_string( $payload['new_version'] ?? null ) ? $payload['new_version'] : '',
+				is_string( $payload['error'] ?? null ) ? $payload['error'] : ''
+			),
+			'plugin_update'
+		);
 	}
 }
