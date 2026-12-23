@@ -74,6 +74,7 @@ define( 'NETIVO_ACTION_LOGGER_MU_API_KEY', 'nt_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | `update_repo` | `NETIVO_ACTION_LOGGER_MU_UPDATE_REPO` | `netivo/wp-action-logger-plugin` (not used unless changed) | Opt-in fallback `owner/repo` for direct GitHub release checks; the default value is ignored |
 | `update_token` | `NETIVO_ACTION_LOGGER_MU_UPDATE_TOKEN` | — | Legacy optional GitHub token |
 | `remote_update` | `NETIVO_ACTION_LOGGER_MU_REMOTE_UPDATE` | `true` | Allow updates triggered from the Action Logger dashboard (`wp-config.php` constant only, not filterable) |
+| `remote_commands` | `NETIVO_ACTION_LOGGER_MU_REMOTE_COMMANDS` | `true` | Allow remote maintenance commands (cache flush, transients purge, cron kick, integrity re-baseline, plugin updates) from the dashboard (`wp-config.php` constant only, not filterable) |
 | `vitals_enabled` | `NETIVO_ACTION_LOGGER_MU_VITALS_ENABLED` | `true` | Load the Web Vitals collector on front-end pages |
 | `vitals_sample_rate` | `NETIVO_ACTION_LOGGER_MU_VITALS_SAMPLE_RATE` | — | 0–1; overrides the dashboard sample rate (default 100 %) |
 | `vitals_exclude_capability` | `NETIVO_ACTION_LOGGER_MU_VITALS_EXCLUDE_CAPABILITY` | `manage_options` | Logged-in users with this capability are not measured (customers are); `none` measures everyone |

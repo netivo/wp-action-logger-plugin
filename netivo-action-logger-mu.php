@@ -105,6 +105,9 @@ require_once __DIR__ . '/src/Update/Updater.php';
 require_once __DIR__ . '/src/Update/NonceStore.php';
 require_once __DIR__ . '/src/Update/RemoteUpdater.php';
 
+require_once __DIR__ . '/src/Remote/CommandExecutor.php';
+require_once __DIR__ . '/src/Remote/CommandRunner.php';
+
 require_once __DIR__ . '/src/Access/Guard.php';
 require_once __DIR__ . '/src/Admin/Page/Status.php';
 require_once __DIR__ . '/src/Admin/Admin.php';

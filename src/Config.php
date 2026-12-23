@@ -157,6 +157,7 @@ final class Config {
 		'update_repo'     => 'NETIVO_ACTION_LOGGER_MU_UPDATE_REPO',
 		'update_token'    => 'NETIVO_ACTION_LOGGER_MU_UPDATE_TOKEN',
 		'remote_update'   => 'NETIVO_ACTION_LOGGER_MU_REMOTE_UPDATE',
+		'remote_commands' => 'NETIVO_ACTION_LOGGER_MU_REMOTE_COMMANDS',
 		'vitals_enabled'            => 'NETIVO_ACTION_LOGGER_MU_VITALS_ENABLED',
 		'vitals_sample_rate'        => 'NETIVO_ACTION_LOGGER_MU_VITALS_SAMPLE_RATE',
 		'vitals_exclude_capability' => 'NETIVO_ACTION_LOGGER_MU_VITALS_EXCLUDE_CAPABILITY',
@@ -217,6 +218,7 @@ final class Config {
 	 * @param string|null   $memory_profiler_mode              Local override for memory profiler mode (`off`, `on_pressure`, `debug_window`, or null for remote).
 	 * @param int|null      $memory_profiler_threshold_percent Local override for memory profiler pressure threshold (40-99, or null for remote).
 	 * @param bool          $slow_query_explain                Opt-in safe EXPLAIN plans on slow SELECT queries.
+	 * @param bool          $remote_commands                   Whether dashboard-triggered remote maintenance commands are permitted.
 	 */
 	public function __construct(
 		private readonly string $api_url,
@@ -251,7 +253,8 @@ final class Config {
 		private readonly ?array $disabled_actions = null,
 		private readonly ?string $memory_profiler_mode = null,
 		private readonly ?int $memory_profiler_threshold_percent = null,
-		private readonly bool $slow_query_explain = false
+		private readonly bool $slow_query_explain = false,
+		private readonly bool $remote_commands = true
 	) {
 	}
 
@@ -344,7 +347,8 @@ final class Config {
 			self::to_slug_list( $values['disabled_actions'] ?? null, false ),
 			self::to_memory_profiler_mode( $values['memory_profiler_mode'] ?? null ),
 			self::to_memory_profiler_threshold_percent( $values['memory_profiler_threshold_percent'] ?? null ),
-			self::to_bool( $values['slow_query_explain'] ?? false )
+			self::to_bool( $values['slow_query_explain'] ?? false ),
+			self::to_bool( $values['remote_commands'] ?? true )
 		);
 	}
 
@@ -556,6 +560,7 @@ final class Config {
 			'update_url'      => self::DEFAULT_UPDATE_URL,
 			'update_slug'     => self::DEFAULT_UPDATE_SLUG,
 			'remote_update'   => true,
+			'remote_commands' => true,
 			'vitals_enabled'            => true,
 			'vitals_sample_rate'        => null,
 			'vitals_exclude_capability' => self::DEFAULT_VITALS_EXCLUDE_CAPABILITY,
@@ -734,6 +739,15 @@ final class Config {
 	}
 
 	/**
+	 * Whether dashboard-triggered remote maintenance commands are permitted on this site.
+	 *
+	 * @return bool
+	 */
+	public function remote_commands_enabled(): bool {
+		return $this->remote_commands;
+	}
+
+	/**
 	 * Full URL of the ingestion endpoint.
 	 *
 	 * @return string
@@ -862,6 +876,24 @@ final class Config {
 	 */
 	public function plugin_update_report_endpoint(): string {
 		return $this->endpoint() . '/plugin-update/report';
+	}
+
+	/**
+	 * Full URL of the endpoint claiming a pending remote maintenance command.
+	 *
+	 * @return string
+	 */
+	public function remote_command_endpoint(): string {
+		return $this->endpoint() . '/remote-command';
+	}
+
+	/**
+	 * Full URL of the endpoint receiving remote maintenance command results.
+	 *
+	 * @return string
+	 */
+	public function remote_command_report_endpoint(): string {
+		return $this->endpoint() . '/remote-command/report';
 	}
 
 	/**

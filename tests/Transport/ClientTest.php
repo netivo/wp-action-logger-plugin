@@ -27,6 +27,7 @@ final class ClientTest extends TestCase {
 		Functions\when( 'get_bloginfo' )->justReturn( '7.1.3' );
 		Functions\when( 'wp_remote_retrieve_response_code' )->alias( static fn ( array $r ) => $r['response']['code'] );
 		Functions\when( 'wp_remote_retrieve_body' )->alias( static fn ( array $r ) => $r['body'] );
+		Functions\when( 'wp_is_file_mod_allowed' )->justReturn( true );
 
 		$this->client = new Client( Config::from_array( [ 'api_url' => 'https://logger.example', 'api_key' => self::KEY, 'timeout' => 4 ] ) );
 	}

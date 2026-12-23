@@ -36,6 +36,8 @@ use Netivo\ActionLoggerMU\Performance\MemoryProfiler;
 use Netivo\ActionLoggerMU\Performance\MemoryProfilerRemoteConfig;
 use Netivo\ActionLoggerMU\Performance\ResourcePressureMonitor;
 use Netivo\ActionLoggerMU\Performance\SlowRequestMonitor;
+use Netivo\ActionLoggerMU\Remote\CommandExecutor;
+use Netivo\ActionLoggerMU\Remote\CommandRunner;
 use Netivo\ActionLoggerMU\Security\FileIntegrityMonitor;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\CollectionRemoteConfig;
@@ -197,6 +199,13 @@ class Plugin {
 	private ?RemoteUpdater $remote_updater = null;
 
 	/**
+	 * Remote maintenance command runner and wake handler.
+	 *
+	 * @var CommandRunner|null
+	 */
+	private ?CommandRunner $command_runner = null;
+
+	/**
 	 * Opt-in daily file integrity monitor.
 	 *
 	 * @var FileIntegrityMonitor|null
@@ -343,6 +352,7 @@ class Plugin {
 				$this->memory_profiler_remote->unschedule();
 				wp_clear_scheduled_hook( FileIntegrityMonitor::HOOK );
 				wp_clear_scheduled_hook( HookProfiler::HOOK );
+				wp_clear_scheduled_hook( CommandRunner::HOOK );
 				$this->boot_vitals( $config );
 				$this->boot_admin();
 
@@ -359,7 +369,8 @@ class Plugin {
 			$this->event_filter     = new EventFilter( $config, $this->collection_remote );
 			$this->dispatcher       = new Dispatcher( $config, $this->queue, $this->client, $this->status );
 			$this->error_dispatcher = new ErrorDispatcher( $config, $this->error_queue, $this->client, $this->status );
-			$this->worker->after_run( [ new CronMonitor( $this->client, $this->error_dispatcher ), 'run' ] );
+			$cron_monitor           = new CronMonitor( $this->client, $this->error_dispatcher );
+			$this->worker->after_run( [ $cron_monitor, 'run' ] );
 
 			foreach ( $this->listeners( $this->dispatcher, $config ) as $listener ) {
 				$listener->register();
@@ -410,6 +421,18 @@ class Plugin {
 			$this->memory_profiler ??= new MemoryProfiler();
 			$this->memory_profiler->attach( $config, $this->client, $this->memory_profiler_remote, $this->vitals_collector );
 			( new HookProfiler() )->attach( $config, $this->client );
+			$command_executor     = new CommandExecutor(
+				$config,
+				$this->dispatcher,
+				$cron_monitor,
+				$this->file_integrity,
+				$this->vitals_remote,
+				$this->collection_remote,
+				$this->memory_profiler_remote
+			);
+			$this->command_runner = new CommandRunner( $config, $this->client, $command_executor );
+			$this->command_runner->register();
+			$this->command_runner->schedule();
 			$this->boot_admin();
 		} catch ( Throwable $e ) {
 			// The host site must never break because of audit logging.

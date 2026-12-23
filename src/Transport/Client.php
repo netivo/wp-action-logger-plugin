@@ -177,6 +177,42 @@ class Client {
 	}
 
 	/**
+	 * Claims a pending remote maintenance command from the API.
+	 *
+	 * @return array{status: int, body: array<mixed>|null, error: string}
+	 */
+	public function claim_remote_command(): array {
+		return $this->get_json( $this->config->remote_command_endpoint() );
+	}
+
+	/**
+	 * Reports the outcome of a remote maintenance command back to the API.
+	 *
+	 * @param string               $request_id Command UUID.
+	 * @param bool                 $success    Whether execution succeeded.
+	 * @param array<string, mixed> $result     Structured result map.
+	 * @param string               $error      Error message on failure.
+	 *
+	 * @return bool True when accepted (HTTP 2xx).
+	 */
+	public function report_remote_command( string $request_id, bool $success, array $result = [], string $error = '' ): bool {
+		$payload = [
+			'request_id' => $request_id,
+			'status'     => $success ? 'succeeded' : 'failed',
+		];
+		if ( [] !== $result ) {
+			$payload['result'] = $result;
+		}
+		if ( '' !== $error ) {
+			$payload['error'] = substr( $error, 0, 2000 );
+		}
+
+		$delivery = $this->post_json( $this->config->remote_command_report_endpoint(), $payload );
+
+		return $delivery->is_delivered();
+	}
+
+	/**
 	 * Issues an authenticated blocking GET returning a decoded JSON map.
 	 *
 	 * @param string $endpoint Target endpoint URL.
@@ -208,6 +244,7 @@ class Client {
 		}
 
 		$this->maybe_signal_remote_update( $response );
+		$this->maybe_signal_remote_command( $response );
 
 		$decoded = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 
@@ -379,6 +416,7 @@ class Client {
 		$this->maybe_signal_collection_config_version( $response );
 		$this->maybe_signal_memory_config_version( $response );
 		$this->maybe_signal_hook_profile( $response );
+		$this->maybe_signal_remote_command( $response );
 
 		$code  = (int) wp_remote_retrieve_response_code( $response );
 		$error = '';
@@ -523,6 +561,28 @@ class Client {
 			$header = wp_remote_retrieve_header( $response, 'x-netivo-hook-profile-requested' );
 			if ( is_string( $header ) && '1' === trim( $header ) ) {
 				do_action( HookProfiler::REQUESTED_SIGNAL_HOOK );
+			}
+		} catch ( Throwable $e ) {
+			unset( $e );
+		}
+	}
+
+	/**
+	 * Notifies Remote\CommandRunner when the API flags a pending remote command.
+	 *
+	 * @param array<mixed> $response Raw `wp_remote_*` response array.
+	 *
+	 * @return void
+	 */
+	private function maybe_signal_remote_command( array $response ): void {
+		if ( ! function_exists( 'wp_remote_retrieve_header' ) || ! function_exists( 'do_action' ) ) {
+			return;
+		}
+
+		try {
+			$header = wp_remote_retrieve_header( $response, 'x-netivo-remote-command-requested' );
+			if ( is_string( $header ) && '1' === trim( $header ) ) {
+				do_action( 'netivo_action_logger_mu_remote_command_requested' );
 			}
 		} catch ( Throwable $e ) {
 			unset( $e );

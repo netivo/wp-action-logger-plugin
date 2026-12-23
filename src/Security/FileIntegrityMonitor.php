@@ -203,6 +203,21 @@ class FileIntegrityMonitor {
 	}
 
 	/**
+	 * Accepts the current filesystem state as the fresh integrity baseline,
+	 * clearing previously stored suspicious upload/theme alerts.
+	 *
+	 * @return array{files_baselined: int}
+	 */
+	public function rebaseline(): array {
+		$current = $this->collect_hashes();
+		update_option( self::OPTION, $current, false );
+		delete_option( self::UPLOADS_OPTION );
+		delete_option( self::THEME_OPTION );
+
+		return [ 'files_baselined' => count( $current ) ];
+	}
+
+	/**
 	 * Scans `wp-content/uploads/` (within strict entry/depth/time caps) for
 	 * unexpected executable PHP files and logs newly discovered ones as critical.
 	 *
