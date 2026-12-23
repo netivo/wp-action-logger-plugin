@@ -13,6 +13,7 @@ deactivated from wp-admin like a regular plugin.
 - **Granular coverage**: auth events, user management, plugin/theme/core changes, critical settings, posts/pages/media/terms, and WooCommerce orders, products, coupons and settings (when WooCommerce is active).
 - **Privacy by default**: passwords, tokens, cookies and card numbers are redacted before anything leaves the site; post content and customer details are never sent.
 - **Read-only configuration**: controlled only via `wp-config.php` constants (or a filter for defaults); there is no settings form.
+- **Coexistence with `wp-module`**: uses its own `netivo_action_logger_mu_collect_errors` error-collection cron hook and signals `Plugin::is_active_runtime()` / `NETIVO_ACTION_LOGGER_MU_ACTIVE` so `packages/wp-module` automatically defers capture when both are installed.
 - **Restricted admin UI**: the status page under Settings, and the plugin's entry in the "Must Use" plugins list, are only visible to users whose email is on an allowed domain (`netivo.pl` and `fehu-web.dev` by default) — a client site's own administrators keep full control over every other plugin, but this internal diagnostics screen stays out of their way.
 - **Self-update from GitHub, only on request**: checks the update repository's latest release automatically (cached) when an allowed user visits Plugins or the status page, but only downloads and installs it when that user explicitly clicks "Update now" — never from a cron job. Every update attempt, success or failure, is itself logged as an audit event.
 

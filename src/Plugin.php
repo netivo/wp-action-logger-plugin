@@ -87,6 +87,13 @@ class Plugin {
 	private ?Config $config = null;
 
 	/**
+	 * Whether the MU plugin is currently active in this PHP request.
+	 *
+	 * @var bool
+	 */
+	private static bool $active_runtime = false;
+
+	/**
 	 * Whether boot() has run.
 	 *
 	 * @var bool
@@ -263,7 +270,13 @@ class Plugin {
 	protected function register_early_fatal_handler(): void {
 		try {
 			$early_config = Config::from_constants_only();
-			if ( ! $early_config->is_active() || ( $early_config->emergency_fatal_cooldown() <= 0 && ! $early_config->capture_runtime_errors() ) ) {
+			if ( ! $early_config->is_active() ) {
+				return;
+			}
+
+			self::mark_active_runtime( true );
+
+			if ( $early_config->emergency_fatal_cooldown() <= 0 && ! $early_config->capture_runtime_errors() ) {
 				return;
 			}
 
@@ -343,6 +356,7 @@ class Plugin {
 			$this->boot_cli();
 
 			if ( ! $config->is_active() ) {
+				self::mark_active_runtime( false );
 				$this->emergency_reporter?->deactivate();
 				$this->worker->unschedule();
 				$this->error_worker->unschedule();
@@ -358,6 +372,8 @@ class Plugin {
 
 				return;
 			}
+
+			self::mark_active_runtime( true );
 
 			$this->worker->schedule();
 			$this->error_worker->schedule();
@@ -586,6 +602,39 @@ class Plugin {
 	 */
 	public function config(): ?Config {
 		return $this->config;
+	}
+
+	/**
+	 * Whether the MU plugin is currently active in this PHP request.
+	 *
+	 * @return bool
+	 */
+	public static function is_active_runtime(): bool {
+		return self::$active_runtime;
+	}
+
+	/**
+	 * Resets the runtime active flag (primarily for unit tests).
+	 *
+	 * @return void
+	 */
+	public static function reset_active_runtime(): void {
+		self::$active_runtime = false;
+	}
+
+	/**
+	 * Updates the runtime active flag and defines the secondary constant signal
+	 * when activating so wp-module can defer capture cleanly.
+	 *
+	 * @param bool $active Whether the MU plugin is active.
+	 *
+	 * @return void
+	 */
+	private static function mark_active_runtime( bool $active ): void {
+		self::$active_runtime = $active;
+		if ( $active && ! defined( 'NETIVO_ACTION_LOGGER_MU_ACTIVE' ) ) {
+			define( 'NETIVO_ACTION_LOGGER_MU_ACTIVE', true );
+		}
 	}
 
 	/**

@@ -193,4 +193,8 @@ final class ErrorCollectorTest extends TestCase {
 		self::assertSame( 1, $collector2->collect() );
 		self::assertSame( 'fatal', $sent2[0]['level'] );
 	}
+
+	public function test_uses_mu_scoped_cron_hook_to_avoid_colliding_with_wp_module(): void {
+		self::assertSame( 'netivo_action_logger_mu_collect_errors', ErrorCollector::HOOK );
+	}
 }

@@ -31,7 +31,7 @@ class ErrorCollector {
 	/**
 	 * Cron hook name.
 	 */
-	public const HOOK = 'netivo_action_logger_collect_errors';
+	public const HOOK = 'netivo_action_logger_mu_collect_errors';
 
 	/**
 	 * Custom cron schedule name.
