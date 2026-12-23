@@ -10,6 +10,7 @@ namespace Netivo\ActionLoggerMU\Performance;
 use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Payload\ErrorPayload;
 use Netivo\ActionLoggerMU\Payload\Redactor;
+use Netivo\ActionLoggerMU\Transport\AtomicCounter;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\DeliveryResult;
 use Netivo\ActionLoggerMU\Transport\PendingReportBuffer;
@@ -1179,35 +1180,16 @@ class MemoryProfiler {
 	 * @return bool
 	 */
 	private function has_rate_cap_budget(): bool {
-		if ( ! function_exists( 'get_transient' ) ) {
-			return true;
-		}
-
-		try {
-			return (int) get_transient( self::RATE_CAP_TRANSIENT ) < self::RATE_CAP_LIMIT;
-		} catch ( Throwable $e ) {
-			unset( $e );
-
-			return true;
-		}
+		return AtomicCounter::get( self::RATE_CAP_TRANSIENT, self::RATE_CAP_WINDOW_SECONDS ) < self::RATE_CAP_LIMIT;
 	}
 
 	/**
-	 * Increments the 5-minute client-side rate cap transient.
+	 * Increments the 5-minute client-side rate cap counter atomically.
 	 *
 	 * @return void
 	 */
 	private function increment_rate_cap(): void {
-		if ( ! function_exists( 'get_transient' ) || ! function_exists( 'set_transient' ) ) {
-			return;
-		}
-
-		try {
-			$recent = (int) get_transient( self::RATE_CAP_TRANSIENT );
-			set_transient( self::RATE_CAP_TRANSIENT, $recent + 1, self::RATE_CAP_WINDOW_SECONDS );
-		} catch ( Throwable $e ) {
-			unset( $e );
-		}
+		AtomicCounter::increment( self::RATE_CAP_TRANSIENT, self::RATE_CAP_WINDOW_SECONDS );
 	}
 
 	/**
