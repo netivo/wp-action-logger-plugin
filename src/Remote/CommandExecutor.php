@@ -95,7 +95,7 @@ class CommandExecutor {
 			$outcome = [
 				'success' => false,
 				'result'  => [],
-				'error'   => substr( $e->getMessage(), 0, 500 ),
+				'error'   => $this->truncate( $e->getMessage(), 500 ),
 			];
 		}
 
@@ -400,7 +400,7 @@ class CommandExecutor {
 			return [
 				'success' => false,
 				'result'  => [ 'plugin' => $plugin ],
-				'error'   => substr( $upgraded->get_error_message(), 0, 500 ),
+				'error'   => $this->truncate( $upgraded->get_error_message(), 500 ),
 			];
 		}
 
@@ -457,5 +457,21 @@ class CommandExecutor {
 		} catch ( Throwable $e ) {
 			unset( $e );
 		}
+	}
+
+	/**
+	 * Truncates a string to `$max` UTF-8 characters.
+	 *
+	 * @param string $value Input string.
+	 * @param int    $max   Maximum character length.
+	 *
+	 * @return string
+	 */
+	private function truncate( string $value, int $max ): string {
+		if ( function_exists( 'mb_substr' ) ) {
+			return mb_substr( $value, 0, $max, 'UTF-8' );
+		}
+
+		return strlen( $value ) > $max ? substr( $value, 0, $max ) : $value;
 	}
 }
