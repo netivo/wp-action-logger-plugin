@@ -9,6 +9,7 @@ use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Performance\ExternalCallCollector;
 use Netivo\ActionLoggerMU\Performance\SlowRequestMonitor;
 use Netivo\ActionLoggerMU\Tests\TestCase;
+use Netivo\ActionLoggerMU\Transport\AtomicCounter;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\DeliveryResult;
 use Netivo\ActionLoggerMU\Vitals\BotClassifier;
@@ -83,7 +84,7 @@ final class SlowRequestMonitorTest extends TestCase {
 		self::assertMatchesRegularExpression( '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $sample['sample_id'] );
 		self::assertSame( '/checkout/', $sample['url_path'] );
 
-		$this->transients[ SlowRequestMonitor::RATE_CAP_TRANSIENT ] = SlowRequestMonitor::RATE_CAP_PER_MINUTE;
+		$this->transients[ AtomicCounter::bucket_key( SlowRequestMonitor::RATE_CAP_TRANSIENT, MINUTE_IN_SECONDS ) ] = SlowRequestMonitor::RATE_CAP_PER_MINUTE;
 		self::assertNull( $monitor->record( 1003.0 ) );
 	}
 

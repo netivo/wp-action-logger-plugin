@@ -49,6 +49,8 @@ require_once __DIR__ . '/src/Transport/EventSink.php';
 require_once __DIR__ . '/src/Transport/ErrorSink.php';
 require_once __DIR__ . '/src/Transport/DeliveryResult.php';
 require_once __DIR__ . '/src/Transport/RequestFinisher.php';
+require_once __DIR__ . '/src/Transport/AtomicCounter.php';
+require_once __DIR__ . '/src/Transport/PendingReportBuffer.php';
 require_once __DIR__ . '/src/Transport/Status.php';
 require_once __DIR__ . '/src/Transport/Queue.php';
 require_once __DIR__ . '/src/Transport/ErrorQueue.php';

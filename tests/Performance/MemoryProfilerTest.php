@@ -9,6 +9,7 @@ use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Performance\MemoryProfiler;
 use Netivo\ActionLoggerMU\Performance\MemoryProfilerRemoteConfig;
 use Netivo\ActionLoggerMU\Tests\TestCase;
+use Netivo\ActionLoggerMU\Transport\AtomicCounter;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\DeliveryResult;
 
@@ -43,7 +44,7 @@ final class MemoryProfilerTest extends TestCase {
 		Functions\when( 'wp_unslash' )->returnArg();
 		Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
 		Functions\when( 'get_num_queries' )->justReturn( 64 );
-		Functions\when( 'wp_using_ext_object_cache' )->justReturn( true );
+		Functions\when( 'wp_using_ext_object_cache' )->justReturn( false );
 		Functions\when( 'wp_load_alloptions' )->justReturn(
 			[
 				'blogname'                                    => 'My Shop',
@@ -72,6 +73,7 @@ final class MemoryProfilerTest extends TestCase {
 	}
 
 	public function test_measures_per_plugin_deltas_and_dispatches_on_pressure(): void {
+		Functions\when( 'wp_using_ext_object_cache' )->justReturn( true );
 		$_SERVER['REQUEST_URI']        = '/wp-json/wc/v3/orders?consumer_secret=abc';
 		$_SERVER['REQUEST_METHOD']     = 'GET';
 		$_SERVER['REQUEST_TIME_FLOAT'] = 1000.0;
@@ -194,7 +196,7 @@ final class MemoryProfilerTest extends TestCase {
 		self::assertSame( 'debug_window', $sent['trigger_reason'] );
 
 		// Rate cap exhausted -> skipped.
-		$this->transients[ MemoryProfiler::RATE_CAP_TRANSIENT ] = MemoryProfiler::RATE_CAP_LIMIT;
+		$this->transients[ AtomicCounter::bucket_key( MemoryProfiler::RATE_CAP_TRANSIENT, 300 ) ] = MemoryProfiler::RATE_CAP_LIMIT;
 		self::assertNull( $profiler->record( 20 * 1048576, 20 * 1048576, '256M', 2001.0 ) );
 	}
 }
