@@ -189,4 +189,23 @@ final class WooCommerceListenerTest extends ListenerTestCase {
 		$this->fire( 'woocommerce_order_status_changed', 501, 'completed', 'cancelled', self::order() );
 		self::assertCount( 1, $this->sink->events );
 	}
+
+	public function test_suppresses_cascaded_variation_deletions_and_caps_bulk_variation_removals(): void {
+		$this->fire( 'before_delete_post', 200, new \WP_Post( [ 'ID' => 200, 'post_type' => 'product', 'post_title' => 'Parent' ] ) );
+		$this->fire( 'before_delete_post', 201, new \WP_Post( [ 'ID' => 201, 'post_type' => 'product_variation', 'post_parent' => 200, 'post_title' => 'Child 1' ] ) );
+		$this->fire( 'before_delete_post', 202, new \WP_Post( [ 'ID' => 202, 'post_type' => 'product_variation', 'post_parent' => 200, 'post_title' => 'Child 2' ] ) );
+		self::assertSame( [ 'product_deleted' ], $this->sink->actions() );
+
+		for ( $i = 1; $i <= WooCommerceListener::MAX_VARIATION_REMOVALS_PER_REQUEST + 5; $i++ ) {
+			$this->fire(
+				'before_delete_post',
+				500 + $i,
+				new \WP_Post( [ 'ID' => 500 + $i, 'post_type' => 'product_variation', 'post_parent' => 999, 'post_title' => 'Var ' . $i ] )
+			);
+		}
+
+		self::assertCount( 1 + WooCommerceListener::MAX_VARIATION_REMOVALS_PER_REQUEST, $this->sink->events );
+		self::assertTrue( $this->last()['metadata']['batch_capped'] ?? false );
+		self::assertSame( WooCommerceListener::MAX_VARIATION_REMOVALS_PER_REQUEST, $this->last()['metadata']['cap_limit'] ?? null );
+	}
 }
