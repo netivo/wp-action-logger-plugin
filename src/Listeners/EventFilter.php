@@ -131,7 +131,7 @@ class EventFilter {
 		if ( 'settings' === $category && 'option_updated' === $action ) {
 			$entity = $event->entity();
 			$key    = is_string( $entity['slug'] ?? null ) ? $entity['slug'] : ( is_string( $entity['title'] ?? null ) ? $entity['title'] : '' );
-			if ( in_array( $key, self::PROTECTED_OPTIONS, true ) ) {
+			if ( in_array( $key, self::PROTECTED_OPTIONS, true ) || str_starts_with( $key, 'theme_options.action_logger_' ) ) {
 				return true;
 			}
 		}
