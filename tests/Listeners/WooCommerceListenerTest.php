@@ -88,8 +88,8 @@ final class WooCommerceListenerTest extends ListenerTestCase {
 		$this->fire(
 			'updated_option',
 			'woocommerce_p24_settings',
-			[ 'enabled' => 'no', 'api_key' => 'old-secret', 'title' => 'P24' ],
-			[ 'enabled' => 'yes', 'api_key' => 'new-secret', 'title' => 'P24' ]
+			[ 'enabled' => 'no', 'api_key' => 'old-secret', 'pin' => '1234', 'title' => 'P24' ],
+			[ 'enabled' => 'yes', 'api_key' => 'new-secret', 'pin' => '5678', 'title' => 'P24' ]
 		);
 
 		self::assertSame( [ 'payment_gateway_option_changed_oob' ], $this->sink->actions() );
@@ -98,7 +98,10 @@ final class WooCommerceListenerTest extends ListenerTestCase {
 		self::assertSame( 'no', $event['changes']['woocommerce_p24_settings.enabled']['old'] );
 		self::assertSame( 'yes', $event['changes']['woocommerce_p24_settings.enabled']['new'] );
 		self::assertSame( '[REDACTED]', $event['changes']['woocommerce_p24_settings.api_key']['new'] );
+		self::assertSame( '[REDACTED]', $event['changes']['woocommerce_p24_settings.pin']['old'] );
+		self::assertSame( '[REDACTED]', $event['changes']['woocommerce_p24_settings.pin']['new'] );
 		self::assertStringNotContainsString( 'new-secret', (string) json_encode( $event ) );
+		self::assertStringNotContainsString( '5678', (string) json_encode( $event ) );
 	}
 
 	private static function order(): WC_Order {
