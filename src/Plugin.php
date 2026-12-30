@@ -77,7 +77,7 @@ class Plugin {
 	 * Keep this in sync with the tag applied to the mirrored repository on
 	 * every release that touches this package.
 	 */
-	public const VERSION = '2.3.4';
+	public const VERSION = '2.4.0';
 
 	/**
 	 * Resolved configuration.
