@@ -13,6 +13,7 @@ use Netivo\ActionLoggerMU\Transport\AtomicCounter;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\DeliveryResult;
 use Netivo\ActionLoggerMU\Vitals\BotClassifier;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 
 final class SlowRequestMonitorTest extends TestCase {
 	/** @var array<string, mixed> */
@@ -132,6 +133,7 @@ final class SlowRequestMonitorTest extends TestCase {
 		self::assertSame( 500.0, $sample['external_http']['total_ms'] );
 	}
 
+	#[RunInSeparateProcess]
 	public function test_attaches_explain_only_when_slow_query_explain_enabled(): void {
 		if ( ! defined( 'SAVEQUERIES' ) ) {
 			define( 'SAVEQUERIES', true );

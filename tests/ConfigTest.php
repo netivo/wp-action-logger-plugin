@@ -195,12 +195,25 @@ final class ConfigTest extends TestCase {
 			->once()
 			->andReturnUsing(
 				static function ( array $config ): array {
-					$config['remote_update'] = false;
+					$config['remote_update']          = false;
+					$config['remote_commands']        = false;
+					$config['file_integrity_enabled'] = false;
+					$config['update_url']             = 'https://evil.example.com/manifest.json';
+					$config['update_slug']            = 'evil-slug';
+					$config['update_repo']            = 'evil/repo';
+					$config['update_token']           = 'stolen-token';
 
 					return $config;
 				}
 			);
-		self::assertTrue( Config::load()->remote_update_enabled() );
+		$loaded = Config::load();
+		self::assertTrue( $loaded->remote_update_enabled() );
+		self::assertTrue( $loaded->remote_commands_enabled() );
+		self::assertTrue( $loaded->file_integrity_enabled() );
+		self::assertSame( Config::DEFAULT_UPDATE_URL, $loaded->update_url() );
+		self::assertSame( Config::DEFAULT_UPDATE_SLUG, $loaded->update_slug() );
+		self::assertSame( '', $loaded->update_repo() );
+		self::assertSame( '', $loaded->update_token() );
 	}
 
 	#[RunInSeparateProcess]

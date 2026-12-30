@@ -6,8 +6,11 @@ namespace Netivo\ActionLoggerMU\Tests\Listeners;
 
 use Brain\Monkey\Functions;
 use Netivo\ActionLoggerMU\Listeners\SystemListener;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Plugin_Upgrader;
+use Theme_Upgrader;
 use WP_Theme;
+use WP_Upgrader;
 
 final class SystemListenerTest extends ListenerTestCase {
 	/** @var array<string, array<string, string>> */
@@ -33,6 +36,44 @@ final class SystemListenerTest extends ListenerTestCase {
 		$this->fire( 'switch_theme', 'Netivo', new WP_Theme( 'netivo-theme', [ 'Name' => 'Netivo' ] ), new WP_Theme( 'twentytwentyfive' ) );
 
 		self::assertSame( [ 'plugin_activated', 'theme_switched' ], $this->sink->actions() );
+	}
+
+	public function test_logs_plugin_deletion_theme_deletion_and_core_update(): void {
+		$this->fire( 'delete_plugin', 'woocommerce/woocommerce.php' );
+		$this->plugins = [];
+		$this->fire( 'deleted_plugin', 'woocommerce/woocommerce.php', true );
+		$this->fire( 'deleted_theme', 'twentytwentyfive', true );
+		$GLOBALS['wp_version'] = '6.9';
+		$this->fire( '_core_updated_successfully', '6.9' );
+
+		self::assertSame( [ 'plugin_deleted', 'theme_deleted', 'core_updated' ], $this->sink->actions() );
+		self::assertSame( [ 'version' => [ 'old' => '6.8.3', 'new' => '6.9' ] ], $this->last()['changes'] );
+	}
+
+	#[RunInSeparateProcess]
+	public function test_logs_plugin_update_theme_update_and_installs(): void {
+		if ( ! defined( 'WP_PLUGIN_DIR' ) ) {
+			define( 'WP_PLUGIN_DIR', sys_get_temp_dir() . '/nt-mu-plugins-test' );
+		}
+		if ( ! is_dir( WP_PLUGIN_DIR . '/woocommerce' ) ) {
+			mkdir( WP_PLUGIN_DIR . '/woocommerce', 0777, true );
+		}
+		if ( ! is_file( WP_PLUGIN_DIR . '/woocommerce/woocommerce.php' ) ) {
+			file_put_contents( WP_PLUGIN_DIR . '/woocommerce/woocommerce.php', '<?php' );
+		}
+		$this->assertHookRegistered( 'wp_ajax_edit-theme-plugin-file', 1, 0 );
+		Functions\when( 'wp_get_theme' )->alias( static fn ( string $s ) => new WP_Theme( $s, [ 'Name' => 'Netivo', 'Version' => '2.0.0' ] ) );
+
+		self::assertTrue( $this->fire( 'upgrader_pre_install', true, [ 'plugin' => 'woocommerce/woocommerce.php' ] ) );
+		$this->fire( 'upgrader_process_complete', new WP_Upgrader(), [ 'type' => 'plugin', 'action' => 'update', 'plugins' => [ 'woocommerce/woocommerce.php' ] ] );
+		$this->fire( 'upgrader_process_complete', new WP_Upgrader(), [ 'type' => 'theme', 'action' => 'update', 'theme' => 'netivo-theme' ] );
+		$theme_upgrader         = new Theme_Upgrader();
+		$theme_upgrader->result = [ 'destination_name' => 'astra' ];
+		$this->fire( 'upgrader_process_complete', $theme_upgrader, [ 'type' => 'theme', 'action' => 'install' ] );
+		$this->fire( 'upgrader_process_complete', new WP_Upgrader(), [ 'type' => 'translation', 'action' => 'update' ] );
+		$this->fire( 'upgrader_process_complete', new WP_Upgrader(), [ 'type' => 'core', 'action' => 'update' ] );
+
+		self::assertSame( [ 'plugin_updated', 'theme_updated', 'theme_installed' ], $this->sink->actions() );
 	}
 
 	public function test_logs_file_edited_in_admin_without_exposing_file_contents(): void {

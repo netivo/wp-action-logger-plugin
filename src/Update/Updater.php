@@ -160,7 +160,9 @@ class Updater {
 	 */
 	public function check( bool $force = false ): array {
 		if ( ! $force ) {
-			$cached = get_transient( self::CHECK_TRANSIENT );
+			$cached = ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'get_site_transient' ) )
+				? get_site_transient( self::CHECK_TRANSIENT )
+				: get_transient( self::CHECK_TRANSIENT );
 			if ( is_array( $cached ) ) {
 				// Only the release lookup is cached; compare it against the version
 				// running now. A check cached by the request that applied an update
@@ -193,7 +195,11 @@ class Updater {
 
 		$result['warning'] = $this->releases->last_error();
 
-		set_transient( self::CHECK_TRANSIENT, $result, self::CHECK_INTERVAL );
+		if ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'set_site_transient' ) ) {
+			set_site_transient( self::CHECK_TRANSIENT, $result, self::CHECK_INTERVAL );
+		} else {
+			set_transient( self::CHECK_TRANSIENT, $result, self::CHECK_INTERVAL );
+		}
 
 		return $result;
 	}
@@ -301,7 +307,11 @@ class Updater {
 			}
 
 			$this->remove_directory( $extracted );
-			delete_transient( self::CHECK_TRANSIENT );
+			if ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'delete_site_transient' ) ) {
+				delete_site_transient( self::CHECK_TRANSIENT );
+			} elseif ( function_exists( 'delete_transient' ) ) {
+				delete_transient( self::CHECK_TRANSIENT );
+			}
 
 			return $this->finish( true, Plugin::VERSION, $release['version'], '', $actor_override, $extra_metadata );
 		} finally {
@@ -311,22 +321,30 @@ class Updater {
 
 	/**
 	 * Acquires the update lock option to prevent concurrent swaps.
+	 * Uses site options on multisite so every blog shares the network-wide mu-plugins lock.
 	 *
 	 * @return bool
 	 */
 	private function acquire_lock(): bool {
-		if ( ! function_exists( 'add_option' ) ) {
+		$multisite = function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'add_site_option' );
+		if ( ! $multisite && ! function_exists( 'add_option' ) ) {
 			return true;
 		}
 
 		$now = time();
-		if ( add_option( self::UPDATE_LOCK, $now, '', false ) ) {
+		if ( $multisite ? add_site_option( self::UPDATE_LOCK, $now ) : add_option( self::UPDATE_LOCK, $now, '', false ) ) {
 			return true;
 		}
 
-		$started = (int) get_option( self::UPDATE_LOCK, 0 );
+		$started = (int) ( $multisite ? get_site_option( self::UPDATE_LOCK, 0 ) : get_option( self::UPDATE_LOCK, 0 ) );
 		if ( $now - $started <= self::LOCK_TTL ) {
 			return false;
+		}
+
+		if ( $multisite ) {
+			delete_site_option( self::UPDATE_LOCK );
+
+			return (bool) add_site_option( self::UPDATE_LOCK, $now );
 		}
 
 		delete_option( self::UPDATE_LOCK );
@@ -340,6 +358,11 @@ class Updater {
 	 * @return void
 	 */
 	private function release_lock(): void {
+		if ( function_exists( 'is_multisite' ) && is_multisite() && function_exists( 'delete_site_option' ) ) {
+			delete_site_option( self::UPDATE_LOCK );
+
+			return;
+		}
 		if ( function_exists( 'delete_option' ) ) {
 			delete_option( self::UPDATE_LOCK );
 		}

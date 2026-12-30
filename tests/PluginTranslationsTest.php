@@ -14,6 +14,7 @@ use wpdb;
 final class PluginTranslationsTest extends TestCase {
 
 	protected function tearDown(): void {
+		Plugin::reset_active_runtime();
 		unset( $GLOBALS['wpdb'] );
 		parent::tearDown();
 	}

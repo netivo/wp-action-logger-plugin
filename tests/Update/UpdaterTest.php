@@ -652,13 +652,14 @@ final class UpdaterTest extends TestCase {
 	#[PreserveGlobalState( false )]
 	public function test_signature_is_fetched_from_the_sig_asset(): void {
 		[ $updater, $zip, $signature ] = $this->signing_fixture();
-		Functions\when( 'wp_remote_get' )->justReturn( [ 'body' => $signature . "\n" ] );
+		Functions\expect( 'wp_remote_get' )
+			->once()
+			->with( 'https://github.com/netivo/a.zip.sig', \Mockery::type( 'array' ) )
+			->andReturn( [ 'body' => $signature . "\n" ] );
 		Functions\when( 'wp_remote_retrieve_response_code' )->justReturn( 200 );
 		Functions\when( 'wp_remote_retrieve_body' )->alias( static fn ( array $response ): string => $response['body'] );
 
 		$updater->run_verify_signature( $zip, null, 'https://github.com/netivo/a.zip.sig' );
-
-		$this->addToAssertionCount( 1 );
 	}
 
 	public function test_fetch_trusted_remote_rejects_untrusted_redirect_target(): void {
@@ -678,6 +679,85 @@ final class UpdaterTest extends TestCase {
 
 		self::assertInstanceOf( \WP_Error::class, $result );
 		self::assertSame( 'untrusted_redirect', $result->get_error_code() );
+	}
+
+	public function test_check_rejects_downgrade_versions_and_uses_site_transients_on_multisite(): void {
+		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'latest_release' )->once()->andReturn(
+			[
+				'version'  => '0.0.1',
+				'tag'      => 'v0.0.1',
+				'zip_url'  => 'https://github.com/netivo/a.zip',
+				'html_url' => 'https://github.com/netivo/r',
+			]
+		);
+		$releases->shouldReceive( 'last_error' )->once()->andReturn( '' );
+
+		$check_transient = (string) ( new \ReflectionClassConstant( Updater::class, 'CHECK_TRANSIENT' ) )->getValue();
+		$check_interval  = (int) ( new \ReflectionClassConstant( Updater::class, 'CHECK_INTERVAL' ) )->getValue();
+		Functions\when( 'is_multisite' )->justReturn( true );
+		Functions\expect( 'get_site_transient' )->once()->with( $check_transient )->andReturn( false );
+		Functions\expect( 'set_site_transient' )->once()->with( $check_transient, \Mockery::type( 'array' ), $check_interval );
+
+		$updater = new Updater( Config::from_array( [] ), Mockery::mock( Client::class ), $releases );
+		$result  = $updater->check( false );
+
+		self::assertFalse( $result['update_available'] );
+		self::assertSame( '0.0.1', $result['latest_version'] );
+	}
+
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	public function test_apply_on_multisite_uses_site_options_for_lock_and_deletes_site_transient(): void {
+		$mu_dir      = $this->make_temp_dir( 'ms-mu-plugins' );
+		$plugin_dir  = $mu_dir . '/netivo-action-logger-mu';
+		$loader_file = $mu_dir . '/netivo-action-logger-mu-loader.php';
+		$extracted   = $this->make_temp_dir( 'ms-extracted' );
+		mkdir( $plugin_dir, 0777, true );
+		file_put_contents( $plugin_dir . '/netivo-action-logger-mu.php', 'old-bootstrap' );
+		file_put_contents( $loader_file, 'old-loader' );
+
+		define( 'NETIVO_ACTION_LOGGER_MU_DIR', $plugin_dir );
+		define( 'NETIVO_ACTION_LOGGER_MU_LOADER_FILE', $loader_file );
+
+		mkdir( $extracted . '/netivo-action-logger-mu', 0777, true );
+		file_put_contents( $extracted . '/netivo-action-logger-mu/netivo-action-logger-mu.php', 'new-bootstrap' );
+		file_put_contents( $extracted . '/netivo-action-logger-mu-loader.php', 'new-loader' );
+		file_put_contents( $extracted . '/unused.zip', 'zip' );
+
+		$config   = Config::from_array( [] );
+		$releases = Mockery::mock( ReleaseClient::class );
+		$releases->shouldReceive( 'last_error' )->andReturn( '' );
+		$releases->shouldReceive( 'latest_release' )->once()->andReturn(
+			[ 'version' => '9.9.9', 'tag' => 'v9.9.9', 'zip_url' => 'https://github.com/netivo/a.zip', 'html_url' => 'https://github.com/netivo/releases/v9.9.9', 'sha256' => hash( 'sha256', 'zip' ) ]
+		);
+
+		$check_transient = (string) ( new \ReflectionClassConstant( Updater::class, 'CHECK_TRANSIENT' ) )->getValue();
+		$update_lock     = (string) ( new \ReflectionClassConstant( Updater::class, 'UPDATE_LOCK' ) )->getValue();
+
+		Functions\when( 'is_multisite' )->justReturn( true );
+		Functions\when( 'is_super_admin' )->justReturn( true );
+		Functions\when( 'get_site_transient' )->justReturn( false );
+		Functions\when( 'set_site_transient' )->justReturn( true );
+		Functions\expect( 'add_site_option' )->once()->with( $update_lock, \Mockery::type( 'int' ) )->andReturn( true );
+		Functions\expect( 'delete_site_transient' )->once()->with( $check_transient )->andReturn( true );
+		Functions\expect( 'delete_site_option' )->once()->with( $update_lock )->andReturn( true );
+		Functions\when( 'wp_get_current_user' )->justReturn( new \WP_User() );
+		Functions\when( 'wp_delete_file' )->alias(
+			static function ( string $file ): void {
+				if ( is_file( $file ) ) {
+					unlink( $file );
+				}
+			}
+		);
+
+		$client = Mockery::mock( Client::class );
+		$client->shouldReceive( 'send' )->once()->andReturn( new DeliveryResult( DeliveryResult::DELIVERED ) );
+
+		$updater = new UpdaterUsingFixedExtraction( $config, $client, $releases, $extracted );
+		$result  = $updater->apply();
+
+		self::assertTrue( $result['success'] );
 	}
 
 	/**

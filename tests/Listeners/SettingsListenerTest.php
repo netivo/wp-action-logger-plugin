@@ -40,7 +40,7 @@ final class SettingsListenerTest extends ListenerTestCase {
 	public function test_ignores_untracked_options_transients_and_own_status(): void {
 		$this->fire( 'updated_option', '_transient_feed_123', 'a', 'b' );
 		$this->fire( 'updated_option', 'cron', [], [ 1 ] );
-		$this->fire( 'updated_option', 'nt_action_logger_status', [], [ 'last_success_at' => 1 ] );
+		$this->fire( 'updated_option', 'nt_mu_action_logger_status', [], [ 'last_success_at' => 1 ] );
 
 		self::assertSame( [], $this->sink->events );
 	}

@@ -9,10 +9,8 @@ declare(strict_types=1);
 
 namespace Netivo\ActionLoggerMU\Tests;
 
-use Brain\Monkey;
 use Brain\Monkey\Functions;
 use Mockery;
-use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use Netivo\ActionLoggerMU\Config;
 use Netivo\ActionLoggerMU\Payload\EventPayload;
 use Netivo\ActionLoggerMU\Remote\CommandExecutor;
@@ -20,14 +18,12 @@ use Netivo\ActionLoggerMU\Remote\CommandRunner;
 use Netivo\ActionLoggerMU\Transport\Client;
 use Netivo\ActionLoggerMU\Transport\EventSink;
 use Netivo\ActionLoggerMU\Update\NonceStore;
-use PHPUnit\Framework\TestCase;
 use WP_REST_Request;
 
 /**
  * Covers remote command execution, guardrails, HMAC verification, and claim/report flow.
  */
 class RemoteCommandTest extends TestCase {
-	use MockeryPHPUnitIntegration;
 
 	/**
 	 * Sets up Brain Monkey before each test.
@@ -36,18 +32,7 @@ class RemoteCommandTest extends TestCase {
 	 */
 	protected function setUp(): void {
 		parent::setUp();
-		Monkey\setUp();
 		Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
-	}
-
-	/**
-	 * Tears down Brain Monkey after each test.
-	 *
-	 * @return void
-	 */
-	protected function tearDown(): void {
-		Monkey\tearDown();
-		parent::tearDown();
 	}
 
 	/**

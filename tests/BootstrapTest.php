@@ -34,4 +34,26 @@ final class BootstrapTest extends TestCase {
 		self::assertSame( [], array_values( array_diff( $sources, $required ) ), 'Source files not required by netivo-action-logger-mu.php.' );
 		self::assertSame( [], array_values( array_diff( $required, $sources ) ), 'netivo-action-logger-mu.php requires files that do not exist.' );
 	}
+
+	public function test_plugin_loads_without_composer_autoloader_or_pluggable_functions(): void {
+		$plugin_file = dirname( __DIR__ ) . '/netivo-action-logger-mu.php';
+		$tmp_script  = sys_get_temp_dir() . '/nt-mu-boot-check-' . bin2hex( random_bytes( 4 ) ) . '.php';
+		file_put_contents(
+			$tmp_script,
+			sprintf(
+				"<?php\ndefine('ABSPATH', %s);\nfunction add_action() {}\nfunction did_action() { return 0; }\nrequire %s;\necho 'LOADED_OK';\n",
+				var_export( sys_get_temp_dir() . '/', true ),
+				var_export( $plugin_file, true )
+			)
+		);
+		try {
+			$output = [];
+			$code   = 0;
+			exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $tmp_script ) . ' 2>&1', $output, $code );
+			self::assertSame( 0, $code, implode( "\n", $output ) );
+			self::assertSame( 'LOADED_OK', trim( implode( "\n", $output ) ) );
+		} finally {
+			@unlink( $tmp_script );
+		}
+	}
 }

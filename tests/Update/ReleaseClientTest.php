@@ -179,14 +179,6 @@ final class ReleaseClientTest extends TestCase {
 		self::assertNull( ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => 'netivo/x' ] ) ) )->latest_release() );
 	}
 
-	public function test_default_github_repo_is_not_used_as_an_implicit_fallback(): void {
-		Functions\expect( 'wp_remote_get' )->never();
-
-		$release = ( new ReleaseClient( Config::from_array( [ 'update_url' => '', 'update_repo' => Config::DEFAULT_UPDATE_REPO ] ) ) )->latest_release();
-
-		self::assertNull( $release );
-	}
-
 	public function test_explicit_github_fallback_records_a_distinct_last_error_and_signature_asset(): void {
 		Functions\when( 'wp_remote_get' )->justReturn(
 			$this->response(

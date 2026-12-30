@@ -274,7 +274,7 @@ class Plugin {
 				return;
 			}
 
-			self::mark_active_runtime( true );
+			self::$active_runtime = true;
 
 			if ( $early_config->emergency_fatal_cooldown() <= 0 && ! $early_config->capture_runtime_errors() ) {
 				return;
